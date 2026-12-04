@@ -1,0 +1,24 @@
+﻿from typing import Any
+from pydantic import BaseModel, Field
+
+from backend.app.models.purchase_request import PurchaseRequest
+
+
+class WorkflowContext(BaseModel):
+
+    workflow_id: str
+    purchase_request: PurchaseRequest
+
+    validated_request: dict[str, Any] | None = None
+    budget_status: dict[str, Any] | None = None
+    supplier_route: dict[str, Any] | None = None
+    exception_flags: dict[str, Any] | None = None
+
+    agent_outputs: list[dict[str, Any]] = Field(default_factory=list)
+
+    final_recommendation: dict[str, Any] | None = None
+    explanation: str | None = None
+    audit_reference: str | None = None
+    audit_record: dict[str, Any] | None = None
+
+    errors: list[str] = Field(default_factory=list)
