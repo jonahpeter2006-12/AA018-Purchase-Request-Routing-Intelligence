@@ -297,6 +297,114 @@ function App() {
           {error && <div className="alert error-alert">{error}</div>}
         </section>
 
+        <section id="workflow-explainer" className="content-card workflow-explainer">
+          <div className="section-heading">
+            <div>
+              <div className="eyebrow">HOW THE SYSTEM WORKS</div>
+              <h2>Five-agent procurement workflow</h2>
+              <p>One request moves through five specialized agents in a fixed execution sequence.</p>
+            </div>
+            <span className="step-tag">DETERMINISTIC</span>
+          </div>
+
+          <div className="workflow-input">
+            <span className="workflow-node-label">BUSINESS INPUT</span>
+            <strong>Purchase request</strong>
+            <p>Request ID, requester, category, amount, cost center, budget availability, supplier preference, urgency and exception reason.</p>
+          </div>
+
+          <div className="workflow-connector">↓</div>
+
+          <div className="workflow-agent-grid">
+            <article className="workflow-agent">
+              <span className="workflow-agent-number">01</span>
+              <div>
+                <h3>Purchase Intake Agent</h3>
+                <p><strong>Responsibility:</strong> Validate the request and identify missing required information.</p>
+                <p><strong>Uses:</strong> Purchase request fields.</p>
+                <p><strong>Output:</strong> Validated request or missing-information status.</p>
+              </div>
+            </article>
+
+            <article className="workflow-agent">
+              <span className="workflow-agent-number">02</span>
+              <div>
+                <h3>Budget Agent</h3>
+                <p><strong>Responsibility:</strong> Evaluate budget availability and the configured amount threshold.</p>
+                <p><strong>Uses:</strong> Validated request, amount, budget availability and ₹50,000 threshold.</p>
+                <p><strong>Output:</strong> Budget status, threshold and evaluation reasons.</p>
+              </div>
+            </article>
+
+            <article className="workflow-agent">
+              <span className="workflow-agent-number">03</span>
+              <div>
+                <h3>Supplier Path Agent</h3>
+                <p><strong>Responsibility:</strong> Identify the preferred or standard supplier route.</p>
+                <p><strong>Uses:</strong> Validated request and preferred-supplier information.</p>
+                <p><strong>Output:</strong> Supplier route and reason.</p>
+              </div>
+            </article>
+
+            <article className="workflow-agent">
+              <span className="workflow-agent-number">04</span>
+              <div>
+                <h3>Exception Agent</h3>
+                <p><strong>Responsibility:</strong> Identify exception reasons and urgency flags.</p>
+                <p><strong>Uses:</strong> Exception reason and urgency level.</p>
+                <p><strong>Output:</strong> Exception flags, urgency flag and reasons.</p>
+              </div>
+            </article>
+
+            <article className="workflow-agent workflow-agent-final">
+              <span className="workflow-agent-number">05</span>
+              <div>
+                <h3>Purchase Routing Decision Agent</h3>
+                <p><strong>Responsibility:</strong> Combine the preceding agent results and apply deterministic decision priority.</p>
+                <p><strong>Uses:</strong> Validation, budget, supplier and exception results.</p>
+                <p><strong>Output:</strong> Final procurement routing recommendation and reason.</p>
+              </div>
+            </article>
+          </div>
+
+          <div className="workflow-connector">↓</div>
+
+          <div className="workflow-output">
+            <span className="workflow-node-label">DECISION → EXPLANATION → AUDIT</span>
+            <strong>Recommendation with traceable evidence</strong>
+            <p>The workflow produces an explanation and an audit record containing the execution sequence, agent outputs, triggered rules, recommendation, errors and fallback information.</p>
+          </div>
+
+          <div className="context-explainer">
+            <div className="eyebrow">SHARED WORKFLOW CONTEXT</div>
+            <h3>Run-scoped shared data</h3>
+            <p>The workflow service initializes one WorkflowContext for each purchase request. Each agent reads relevant information and adds its structured output to that context. Later agents use the earlier results. This context belongs to that workflow run; it is not permanent memory.</p>
+            <div className="context-fields">
+              <span>purchase_request</span>
+              <span>validated_request</span>
+              <span>budget_status</span>
+              <span>supplier_route</span>
+              <span>exception_flags</span>
+              <span>agent_outputs</span>
+              <span>final_recommendation</span>
+              <span>explanation</span>
+              <span>audit_reference</span>
+              <span>errors</span>
+            </div>
+          </div>
+
+          <div className="decision-priority">
+            <div className="eyebrow">DETERMINISTIC DECISION PRIORITY</div>
+            <ol>
+              <li><strong>REQUEST_INFO</strong> — required information is missing.</li>
+              <li><strong>BUDGET_REVIEW</strong> — budget is unavailable or amount exceeds ₹50,000.</li>
+              <li><strong>PREFERRED_SUPPLIER</strong> — preferred supplier is available and there is no exception.</li>
+              <li><strong>EXCEPTION_REVIEW</strong> — a configured exception reason is present.</li>
+              <li><strong>STANDARD_PROCUREMENT</strong> — none of the preceding conditions applies.</li>
+            </ol>
+            <p className="workflow-note">High or critical urgency is recorded as an urgency flag in the audit. Urgency alone does not automatically select EXCEPTION_REVIEW.</p>
+          </div>
+        </section>
         {result && (
           <>
             <section id="workflow" className="content-card result-section">
@@ -331,6 +439,22 @@ function App() {
                   );
                 })}
               </div>
+
+              <div className="context-live-view">
+                <div className="eyebrow">LIVE WORKFLOW CONTEXT</div>
+                <h3>Actual data from this execution</h3>
+                <p>These are the request and structured agent outputs returned by the completed workflow.</p>
+
+                <details open>
+                  <summary>Business input — purchase request</summary>
+                  <pre>{pretty(result.purchase_request)}</pre>
+                </details>
+
+                <details>
+                  <summary>Shared context — agent outputs</summary>
+                  <pre>{pretty(result.agent_outputs)}</pre>
+                </details>
+              </div>
             </section>
 
             <section className="content-card recommendation-card">
@@ -349,6 +473,25 @@ function App() {
                   {result.errors.map((item, index) => <p key={index}>{item}</p>)}
                 </div>
               )}
+              <div className="decision-evidence">
+                <div className="eyebrow">DECISION EVIDENCE</div>
+                <h3>Triggered audit rules</h3>
+                <p>Rules recorded by the backend audit service for this workflow.</p>
+                {Array.isArray(result.audit_record?.triggered_rules) &&
+                 result.audit_record.triggered_rules.length > 0 ? (
+                  <ul>
+                    {result.audit_record.triggered_rules.map((rule, index) => (
+                      <li key={`${String(rule)}-${index}`}>{String(rule).replaceAll("_", " ")}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>No triggered-rule list was returned in this audit record.</p>
+                )}
+                <details>
+                  <summary>Inspect complete audit evidence</summary>
+                  <pre>{pretty(result.audit_record)}</pre>
+                </details>
+              </div>
               <div className="audit-reference">
                 <div><span>AUDIT REFERENCE</span><strong>{result.audit_reference}</strong></div>
                 <button type="button" className="secondary-button"
@@ -394,3 +537,4 @@ function App() {
 }
 
 export default App;
+
