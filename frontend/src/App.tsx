@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import "./App.css";
 
 type WorkflowResult = {
@@ -16,6 +16,8 @@ type WorkflowResult = {
   audit_record: Record<string, unknown>;
   errors: string[];
 };
+
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
 
 const initialForm = {
   request_id: "PR-2026-001",
@@ -52,7 +54,7 @@ function App() {
   const [auditError, setAuditError] = useState("");
 
   useEffect(() => {
-    fetch("/health")
+    fetch(`${API_BASE_URL}/health`)
       .then((response) => {
         if (!response.ok) throw new Error("Backend unavailable");
         return response.json();
@@ -74,7 +76,7 @@ function App() {
     setAuditError("");
 
     try {
-      const response = await fetch("/api/purchase-requests/route", {
+      const response = await fetch(`${API_BASE_URL}/api/purchase-requests/route`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -117,7 +119,7 @@ function App() {
 
     try {
       const response = await fetch(
-        `/api/audits/${encodeURIComponent(auditInput.trim())}`
+        `${API_BASE_URL}/api/audits/${encodeURIComponent(auditInput.trim())}`
       );
       const data = await response.json();
 

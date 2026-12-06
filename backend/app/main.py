@@ -1,4 +1,7 @@
-﻿from fastapi import FastAPI, HTTPException
+import os
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app.models.purchase_request import PurchaseRequest
 from backend.app.services.purchase_workflow_service import PurchaseWorkflowService
@@ -10,6 +13,23 @@ app = FastAPI(
     version="0.1.0",
 )
 
+
+allowed_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173",
+    ).split(",")
+    if origin.strip()
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins,
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 workflow_service = PurchaseWorkflowService()
 
 
