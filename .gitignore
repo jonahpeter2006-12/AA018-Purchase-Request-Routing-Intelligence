@@ -24,3 +24,7 @@ Thumbs.db
 
 # Logs
 *.log
+.vercel
+.env*
+!.env.example
+!frontend/.env.example
