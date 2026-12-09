@@ -17,6 +17,9 @@ class WorkflowContext(BaseModel):
     agent_outputs: list[dict[str, Any]] = Field(default_factory=list)
 
     final_recommendation: dict[str, Any] | None = None
+    selected_route: str | None = None
+    route_condition: str | None = None
+
     explanation: str | None = None
     audit_reference: str | None = None
     audit_record: dict[str, Any] | None = None

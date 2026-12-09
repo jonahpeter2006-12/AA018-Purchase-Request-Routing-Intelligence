@@ -167,7 +167,7 @@ For local Vite development, leave `VITE_API_BASE_URL` empty so the Vite developm
 - The application does not authorize, place, or execute purchases.
 - The system provides procurement routing recommendations only.
 - Cloud deployment and successful validation do not constitute production security certification or formal program acceptance.
-- Phase 1 used sequential orchestration. In Phase 2.1, the existing deterministic workflow was migrated to LangGraph linear orchestration. No LLM-based workflow features have been introduced.
+- Phase 1 used sequential orchestration. Phase 2.1 migrated the workflow to LangGraph linear orchestration. Phase 2.2 added conditional routing while preserving the existing deterministic business rules. No LLM-based workflow features have been introduced.
 
 ## Phase 2.1 - LangGraph Linear Orchestration
 
@@ -214,3 +214,61 @@ Each completed node adds an entry to `node_trace`, including the node name, comp
 - Frontend production build: passed
 
 Phase 2.1 validation was performed locally. The public Render deployment has not been updated as part of this local migration validation.
+
+## Phase 2.2 - LangGraph Conditional Routing
+
+Phase 2.2 evolves the Phase 2.1 LangGraph workflow by adding meaningful conditional routing after the `routing_decision` node.
+
+The five existing agents and the deterministic purchase-routing decision logic remain unchanged. The decision agent remains the sole authority for determining the business recommendation. LangGraph uses that recommendation to select the appropriate workflow route.
+
+### Conditional route mapping
+
+| Route condition | Final recommendation | LangGraph route node |
+|---|---|---|
+| MISSING_DATA | REQUEST_INFO | `request_info_route` |
+| BUDGET_FLAG | BUDGET_REVIEW | `budget_review_route` |
+| EXCEPTION | EXCEPTION_REVIEW | `exception_review_route` |
+| CLEAN | STANDARD_PROCUREMENT or PREFERRED_SUPPLIER | `clean_procurement_route` |
+
+All four route nodes converge on `explanation_audit`, which creates the explanation and stores the audit record.
+
+### Workflow execution
+
+START -> initialize_context -> purchase_intake -> budget -> supplier_path -> exception -> routing_decision -> conditional route -> explanation_audit -> END
+
+The selected route does not authorize, approve, place, or execute a purchase. It records the workflow path corresponding to the recommendation already produced by the deterministic decision agent.
+
+### Workflow context and audit trace
+
+The workflow response exposes:
+
+- `selected_route`: selected route identifier.
+- `route_condition`: explanation of the condition that selected the route.
+- `node_trace`: ordered execution trace containing completed graph nodes and their output summaries.
+
+The audit record also stores `selected_route`, `route_condition`, and the complete `node_trace`. The `explanation_audit` node is included in the trace before the audit record is created, so the stored trace includes the final workflow node.
+
+### Frontend changes
+
+The frontend displays the four conditional route branches, the selected route, its condition, and the actual graph node execution trace. Audit lookup also displays the stored route metadata and trace.
+
+### Phase 2.2 local validation
+
+- Backend Python compilation: passed.
+- Backend automated tests: 15 passed.
+- Frontend TypeScript and production build: passed.
+- Git whitespace check: passed.
+- Conditional route scenarios: covered by graph tests.
+- Audit route metadata and node trace: covered by graph tests and workflow inspection.
+
+Phase 2.2 validation is local. The public Render deployment has not yet been updated with these Phase 2.2 changes.
+
+### Phase 2.2 scope boundaries
+
+- Existing five agent implementations and responsibilities are preserved.
+- Existing deterministic recommendation priority is preserved.
+- Conditional routing is based on the final recommendation.
+- All four route nodes converge on `explanation_audit`.
+- No LLM, RAG, vector database, or MCP functionality is introduced.
+- No external ERP or supplier integration is introduced.
+- The application continues to recommend procurement routes; it does not authorize or execute purchases.

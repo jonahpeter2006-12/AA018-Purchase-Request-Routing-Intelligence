@@ -44,6 +44,9 @@ class AuditService:
             "major_agent_outputs": context.agent_outputs,
             "triggered_rules": triggered_rules,
             "final_recommendation": context.final_recommendation,
+            "selected_route": context.selected_route,
+            "route_condition": context.route_condition,
+            "node_trace": context.node_trace,
             "errors": context.errors,
             "fallback_information": (
                 "Required information was missing; budget evaluation was skipped."

@@ -1,4 +1,4 @@
-﻿from typing import Any, TypedDict
+from typing import Any, TypedDict
 import logging
 
 from langgraph.graph import END, START, StateGraph
@@ -19,11 +19,42 @@ class PurchaseWorkflowGraphState(TypedDict, total=False):
     exception_flags: dict[str, Any] | None
     agent_outputs: list[dict[str, Any]]
     final_recommendation: dict[str, Any] | None
+    selected_route: str | None
+    route_condition: str | None
     explanation: str | None
     audit_reference: str | None
     audit_record: dict[str, Any] | None
     errors: list[str]
     node_trace: list[dict[str, Any]]
+
+
+ROUTE_CONDITIONS = {
+    "MISSING_DATA": "Final recommendation is REQUEST_INFO",
+    "BUDGET_FLAG": "Final recommendation is BUDGET_REVIEW",
+    "EXCEPTION": "Final recommendation is EXCEPTION_REVIEW",
+    "CLEAN": (
+        "Final recommendation is STANDARD_PROCUREMENT "
+        "or PREFERRED_SUPPLIER"
+    ),
+}
+
+
+def select_route(recommendation: str) -> str:
+    route_mapping = {
+        "REQUEST_INFO": "MISSING_DATA",
+        "BUDGET_REVIEW": "BUDGET_FLAG",
+        "EXCEPTION_REVIEW": "EXCEPTION",
+        "STANDARD_PROCUREMENT": "CLEAN",
+        "PREFERRED_SUPPLIER": "CLEAN",
+    }
+
+    if recommendation not in route_mapping:
+        raise ValueError(
+            f"Unsupported procurement recommendation for conditional routing: "
+            f"{recommendation}"
+        )
+
+    return route_mapping[recommendation]
 
 
 def _context_from_state(state: PurchaseWorkflowGraphState) -> WorkflowContext:
@@ -36,6 +67,8 @@ def _context_from_state(state: PurchaseWorkflowGraphState) -> WorkflowContext:
         exception_flags=state.get("exception_flags"),
         agent_outputs=state.get("agent_outputs", []),
         final_recommendation=state.get("final_recommendation"),
+        selected_route=state.get("selected_route"),
+        route_condition=state.get("route_condition"),
         explanation=state.get("explanation"),
         audit_reference=state.get("audit_reference"),
         audit_record=state.get("audit_record"),
@@ -48,21 +81,24 @@ def _state_from_context(
     context: WorkflowContext,
     node_name: str,
     output: str,
+    add_trace: bool = True,
 ) -> PurchaseWorkflowGraphState:
     trace = list(context.node_trace)
-    event = {
-        "node": node_name,
-        "status": "completed",
-        "workflow_id": context.workflow_id,
-        "output": output,
-    }
-    trace.append(event)
 
-    logger.info(
-        "LangGraph node completed: %s | workflow_id=%s",
-        node_name,
-        context.workflow_id,
-    )
+    if add_trace:
+        event = {
+            "node": node_name,
+            "status": "completed",
+            "workflow_id": context.workflow_id,
+            "output": output,
+        }
+        trace.append(event)
+
+        logger.info(
+            "LangGraph node completed: %s | workflow_id=%s",
+            node_name,
+            context.workflow_id,
+        )
 
     return {
         "workflow_id": context.workflow_id,
@@ -73,6 +109,8 @@ def _state_from_context(
         "exception_flags": context.exception_flags,
         "agent_outputs": context.agent_outputs,
         "final_recommendation": context.final_recommendation,
+        "selected_route": context.selected_route,
+        "route_condition": context.route_condition,
         "explanation": context.explanation,
         "audit_reference": context.audit_reference,
         "audit_record": context.audit_record,
@@ -140,11 +178,37 @@ def build_purchase_workflow_graph(agents, audit_service):
     def run_decision(state: PurchaseWorkflowGraphState):
         context = _context_from_state(state)
         context = decision_agent.run(context)
+
+        recommendation = context.final_recommendation["recommendation"]
+        context.selected_route = select_route(recommendation)
+        context.route_condition = ROUTE_CONDITIONS[context.selected_route]
+
         return _state_from_context(
             context,
             "routing_decision",
-            context.final_recommendation["recommendation"],
+            (
+                f"{recommendation} selected route "
+                f"{context.selected_route}"
+            ),
         )
+
+    def create_route_node(route_name: str, node_name: str):
+        def route_node(state: PurchaseWorkflowGraphState):
+            context = _context_from_state(state)
+
+            if context.selected_route != route_name:
+                raise ValueError(
+                    f"Route node {node_name} received "
+                    f"selected route {context.selected_route}"
+                )
+
+            return _state_from_context(
+                context,
+                node_name,
+                context.route_condition or route_name,
+            )
+
+        return route_node
 
     def create_explanation_and_audit(state: PurchaseWorkflowGraphState):
         context = _context_from_state(state)
@@ -158,12 +222,29 @@ def build_purchase_workflow_graph(agents, audit_service):
         )
 
         context.audit_reference = f"AUDIT-{context.workflow_id}"
+
+        # Add this node to the trace BEFORE creating the audit record.
+        # This ensures the stored audit contains the complete trace.
+        context.node_trace.append({
+            "node": "explanation_audit",
+            "status": "completed",
+            "workflow_id": context.workflow_id,
+            "output": "Explanation created and audit record stored",
+        })
+
+        logger.info(
+            "LangGraph node completed: explanation_audit | workflow_id=%s",
+            context.workflow_id,
+        )
+
         context.audit_record = audit_service.create_record(context)
 
+        # Do not append the explanation_audit event a second time.
         return _state_from_context(
             context,
             "explanation_audit",
             "Explanation created and audit record stored",
+            add_trace=False,
         )
 
     graph = StateGraph(PurchaseWorkflowGraphState)
@@ -174,6 +255,24 @@ def build_purchase_workflow_graph(agents, audit_service):
     graph.add_node("supplier_path", run_supplier)
     graph.add_node("exception", run_exception)
     graph.add_node("routing_decision", run_decision)
+
+    graph.add_node(
+        "request_info_route",
+        create_route_node("MISSING_DATA", "request_info_route"),
+    )
+    graph.add_node(
+        "budget_review_route",
+        create_route_node("BUDGET_FLAG", "budget_review_route"),
+    )
+    graph.add_node(
+        "exception_review_route",
+        create_route_node("EXCEPTION", "exception_review_route"),
+    )
+    graph.add_node(
+        "clean_procurement_route",
+        create_route_node("CLEAN", "clean_procurement_route"),
+    )
+
     graph.add_node("explanation_audit", create_explanation_and_audit)
 
     graph.add_edge(START, "initialize_context")
@@ -182,7 +281,23 @@ def build_purchase_workflow_graph(agents, audit_service):
     graph.add_edge("budget", "supplier_path")
     graph.add_edge("supplier_path", "exception")
     graph.add_edge("exception", "routing_decision")
-    graph.add_edge("routing_decision", "explanation_audit")
+
+    graph.add_conditional_edges(
+        "routing_decision",
+        lambda state: state["selected_route"],
+        {
+            "MISSING_DATA": "request_info_route",
+            "BUDGET_FLAG": "budget_review_route",
+            "EXCEPTION": "exception_review_route",
+            "CLEAN": "clean_procurement_route",
+        },
+    )
+
+    graph.add_edge("request_info_route", "explanation_audit")
+    graph.add_edge("budget_review_route", "explanation_audit")
+    graph.add_edge("exception_review_route", "explanation_audit")
+    graph.add_edge("clean_procurement_route", "explanation_audit")
+
     graph.add_edge("explanation_audit", END)
 
     return graph.compile()

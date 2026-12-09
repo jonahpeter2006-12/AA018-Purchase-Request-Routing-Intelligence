@@ -1,10 +1,10 @@
-This file is a merged representation of the entire codebase, combined into a single document by Repomix.
+This file is a merged representation of a subset of the codebase, containing files not matching ignore patterns, combined into a single document by Repomix.
 
 <file_summary>
 This section contains a summary of this file.
 
 <purpose>
-This file contains a packed representation of the entire repository's contents.
+This file contains a packed representation of a subset of the repository's contents that is considered the most important context.
 It is designed to be easily consumable by AI systems for analysis, code review,
 or other automated processes.
 </purpose>
@@ -32,6 +32,7 @@ The content is organized as follows:
 <notes>
 - Some files may have been excluded based on .gitignore rules and Repomix's configuration
 - Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Files matching these patterns are excluded: phase2-1-backup-20261209-093515/**, phase2-2-backup-20261209-135111/**, phase2_1_evidence_temp.py, phase2-1-langgraph-execution.png, phase2-1-working-app.png
 - Files matching patterns in .gitignore are excluded
 - Files matching default ignore patterns are excluded
 - Files are sorted by Git change count (files with more changes are at the bottom)
@@ -108,268 +109,6 @@ README.md
 
 <files>
 This section contains the contents of the repository's files.
-
-<file path="backend/app/graphs/__init__.py">
-
-</file>
-
-<file path="backend/app/graphs/purchase_workflow_graph.py">
-from typing import Any, TypedDict
-import logging
-
-from langgraph.graph import END, START, StateGraph
-
-from backend.app.models.purchase_request import PurchaseRequest
-from backend.app.models.workflow_context import WorkflowContext
-
-
-logger = logging.getLogger(__name__)
-
-
-class PurchaseWorkflowGraphState(TypedDict, total=False):
-    workflow_id: str
-    purchase_request: PurchaseRequest
-    validated_request: dict[str, Any] | None
-    budget_status: dict[str, Any] | None
-    supplier_route: dict[str, Any] | None
-    exception_flags: dict[str, Any] | None
-    agent_outputs: list[dict[str, Any]]
-    final_recommendation: dict[str, Any] | None
-    explanation: str | None
-    audit_reference: str | None
-    audit_record: dict[str, Any] | None
-    errors: list[str]
-    node_trace: list[dict[str, Any]]
-
-
-def _context_from_state(state: PurchaseWorkflowGraphState) -> WorkflowContext:
-    return WorkflowContext(
-        workflow_id=state["workflow_id"],
-        purchase_request=state["purchase_request"],
-        validated_request=state.get("validated_request"),
-        budget_status=state.get("budget_status"),
-        supplier_route=state.get("supplier_route"),
-        exception_flags=state.get("exception_flags"),
-        agent_outputs=state.get("agent_outputs", []),
-        final_recommendation=state.get("final_recommendation"),
-        explanation=state.get("explanation"),
-        audit_reference=state.get("audit_reference"),
-        audit_record=state.get("audit_record"),
-        errors=state.get("errors", []),
-        node_trace=state.get("node_trace", []),
-    )
-
-
-def _state_from_context(
-    context: WorkflowContext,
-    node_name: str,
-    output: str,
-) -> PurchaseWorkflowGraphState:
-    trace = list(context.node_trace)
-    event = {
-        "node": node_name,
-        "status": "completed",
-        "workflow_id": context.workflow_id,
-        "output": output,
-    }
-    trace.append(event)
-
-    logger.info(
-        "LangGraph node completed: %s | workflow_id=%s",
-        node_name,
-        context.workflow_id,
-    )
-
-    return {
-        "workflow_id": context.workflow_id,
-        "purchase_request": context.purchase_request,
-        "validated_request": context.validated_request,
-        "budget_status": context.budget_status,
-        "supplier_route": context.supplier_route,
-        "exception_flags": context.exception_flags,
-        "agent_outputs": context.agent_outputs,
-        "final_recommendation": context.final_recommendation,
-        "explanation": context.explanation,
-        "audit_reference": context.audit_reference,
-        "audit_record": context.audit_record,
-        "errors": context.errors,
-        "node_trace": trace,
-    }
-
-
-def build_purchase_workflow_graph(agents, audit_service):
-    (
-        intake_agent,
-        budget_agent,
-        supplier_agent,
-        exception_agent,
-        decision_agent,
-    ) = agents
-
-    def initialize_context(state: PurchaseWorkflowGraphState):
-        context = WorkflowContext(
-            workflow_id=state["workflow_id"],
-            purchase_request=state["purchase_request"],
-        )
-        return _state_from_context(
-            context,
-            "initialize_context",
-            "Workflow context initialized",
-        )
-
-    def run_intake(state: PurchaseWorkflowGraphState):
-        context = _context_from_state(state)
-        context = intake_agent.run(context)
-        return _state_from_context(
-            context,
-            "purchase_intake",
-            context.agent_outputs[-1]["status"],
-        )
-
-    def run_budget(state: PurchaseWorkflowGraphState):
-        context = _context_from_state(state)
-        context = budget_agent.run(context)
-        return _state_from_context(
-            context,
-            "budget",
-            context.budget_status["status"],
-        )
-
-    def run_supplier(state: PurchaseWorkflowGraphState):
-        context = _context_from_state(state)
-        context = supplier_agent.run(context)
-        return _state_from_context(
-            context,
-            "supplier_path",
-            context.supplier_route["status"],
-        )
-
-    def run_exception(state: PurchaseWorkflowGraphState):
-        context = _context_from_state(state)
-        context = exception_agent.run(context)
-        return _state_from_context(
-            context,
-            "exception",
-            context.exception_flags["status"],
-        )
-
-    def run_decision(state: PurchaseWorkflowGraphState):
-        context = _context_from_state(state)
-        context = decision_agent.run(context)
-        return _state_from_context(
-            context,
-            "routing_decision",
-            context.final_recommendation["recommendation"],
-        )
-
-    def create_explanation_and_audit(state: PurchaseWorkflowGraphState):
-        context = _context_from_state(state)
-        request = context.purchase_request
-
-        context.explanation = (
-            f"Purchase request {request.request_id} received "
-            f"recommendation: "
-            f"{context.final_recommendation['recommendation']}. "
-            f"Reason: {context.final_recommendation['reason']}"
-        )
-
-        context.audit_reference = f"AUDIT-{context.workflow_id}"
-        context.audit_record = audit_service.create_record(context)
-
-        return _state_from_context(
-            context,
-            "explanation_audit",
-            "Explanation created and audit record stored",
-        )
-
-    graph = StateGraph(PurchaseWorkflowGraphState)
-
-    graph.add_node("initialize_context", initialize_context)
-    graph.add_node("purchase_intake", run_intake)
-    graph.add_node("budget", run_budget)
-    graph.add_node("supplier_path", run_supplier)
-    graph.add_node("exception", run_exception)
-    graph.add_node("routing_decision", run_decision)
-    graph.add_node("explanation_audit", create_explanation_and_audit)
-
-    graph.add_edge(START, "initialize_context")
-    graph.add_edge("initialize_context", "purchase_intake")
-    graph.add_edge("purchase_intake", "budget")
-    graph.add_edge("budget", "supplier_path")
-    graph.add_edge("supplier_path", "exception")
-    graph.add_edge("exception", "routing_decision")
-    graph.add_edge("routing_decision", "explanation_audit")
-    graph.add_edge("explanation_audit", END)
-
-    return graph.compile()
-</file>
-
-<file path="backend/tests/test_purchase_workflow_graph.py">
-from backend.app.models.purchase_request import PurchaseRequest
-from backend.app.services.purchase_workflow_service import PurchaseWorkflowService
-
-
-def create_validation_request():
-    return PurchaseRequest(
-        request_id="PR-2026-001",
-        requester_name="Phase 2.1 graph test",
-        category="OFFICE_SUPPLIES",
-        amount="15000.00",
-        cost_center="CC-100",
-        budget_available=True,
-        preferred_supplier=True,
-        urgency="NORMAL",
-        exception_reason=None,
-    )
-
-
-def test_langgraph_executes_nodes_in_linear_order():
-    service = PurchaseWorkflowService()
-    result = service.run(create_validation_request())
-
-    expected_nodes = [
-        "initialize_context",
-        "purchase_intake",
-        "budget",
-        "supplier_path",
-        "exception",
-        "routing_decision",
-        "explanation_audit",
-    ]
-
-    actual_nodes = [event["node"] for event in result.node_trace]
-
-    assert actual_nodes == expected_nodes
-    assert all(event["status"] == "completed" for event in result.node_trace)
-
-
-def test_langgraph_preserves_preferred_supplier_recommendation():
-    service = PurchaseWorkflowService()
-    result = service.run(create_validation_request())
-
-    assert result.final_recommendation["recommendation"] == "PREFERRED_SUPPLIER"
-    assert result.final_recommendation["reason"] == (
-        "Preferred supplier is available and no exception was identified."
-    )
-    assert result.errors == []
-
-
-def test_langgraph_preserves_audit_retrieval_and_agent_sequence():
-    service = PurchaseWorkflowService()
-    result = service.run(create_validation_request())
-
-    retrieved_record = service.get_audit_record(result.audit_reference)
-
-    assert retrieved_record is not None
-    assert retrieved_record["audit_reference"] == result.audit_reference
-    assert retrieved_record["agent_execution_sequence"] == [
-        "Purchase Intake Agent",
-        "Budget Agent",
-        "Supplier Path Agent",
-        "Exception Agent",
-        "Purchase Routing Decision Agent",
-    ]
-</file>
 
 <file path="backend/app/agents/__init__.py">
 
@@ -612,6 +351,316 @@ class SupplierPathAgent:
         return context
 </file>
 
+<file path="backend/app/graphs/__init__.py">
+
+</file>
+
+<file path="backend/app/graphs/purchase_workflow_graph.py">
+from typing import Any, TypedDict
+import logging
+
+from langgraph.graph import END, START, StateGraph
+
+from backend.app.models.purchase_request import PurchaseRequest
+from backend.app.models.workflow_context import WorkflowContext
+
+
+logger = logging.getLogger(__name__)
+
+
+class PurchaseWorkflowGraphState(TypedDict, total=False):
+    workflow_id: str
+    purchase_request: PurchaseRequest
+    validated_request: dict[str, Any] | None
+    budget_status: dict[str, Any] | None
+    supplier_route: dict[str, Any] | None
+    exception_flags: dict[str, Any] | None
+    agent_outputs: list[dict[str, Any]]
+    final_recommendation: dict[str, Any] | None
+    selected_route: str | None
+    route_condition: str | None
+    explanation: str | None
+    audit_reference: str | None
+    audit_record: dict[str, Any] | None
+    errors: list[str]
+    node_trace: list[dict[str, Any]]
+
+
+ROUTE_CONDITIONS = {
+    "MISSING_DATA": "Final recommendation is REQUEST_INFO",
+    "BUDGET_FLAG": "Final recommendation is BUDGET_REVIEW",
+    "EXCEPTION": "Final recommendation is EXCEPTION_REVIEW",
+    "CLEAN": (
+        "Final recommendation is STANDARD_PROCUREMENT "
+        "or PREFERRED_SUPPLIER"
+    ),
+}
+
+
+def select_route(recommendation: str) -> str:
+    route_mapping = {
+        "REQUEST_INFO": "MISSING_DATA",
+        "BUDGET_REVIEW": "BUDGET_FLAG",
+        "EXCEPTION_REVIEW": "EXCEPTION",
+        "STANDARD_PROCUREMENT": "CLEAN",
+        "PREFERRED_SUPPLIER": "CLEAN",
+    }
+
+    if recommendation not in route_mapping:
+        raise ValueError(
+            f"Unsupported procurement recommendation for conditional routing: "
+            f"{recommendation}"
+        )
+
+    return route_mapping[recommendation]
+
+
+def _context_from_state(state: PurchaseWorkflowGraphState) -> WorkflowContext:
+    return WorkflowContext(
+        workflow_id=state["workflow_id"],
+        purchase_request=state["purchase_request"],
+        validated_request=state.get("validated_request"),
+        budget_status=state.get("budget_status"),
+        supplier_route=state.get("supplier_route"),
+        exception_flags=state.get("exception_flags"),
+        agent_outputs=state.get("agent_outputs", []),
+        final_recommendation=state.get("final_recommendation"),
+        selected_route=state.get("selected_route"),
+        route_condition=state.get("route_condition"),
+        explanation=state.get("explanation"),
+        audit_reference=state.get("audit_reference"),
+        audit_record=state.get("audit_record"),
+        errors=state.get("errors", []),
+        node_trace=state.get("node_trace", []),
+    )
+
+
+def _state_from_context(
+    context: WorkflowContext,
+    node_name: str,
+    output: str,
+    add_trace: bool = True,
+) -> PurchaseWorkflowGraphState:
+    trace = list(context.node_trace)
+
+    if add_trace:
+        event = {
+            "node": node_name,
+            "status": "completed",
+            "workflow_id": context.workflow_id,
+            "output": output,
+        }
+        trace.append(event)
+
+        logger.info(
+            "LangGraph node completed: %s | workflow_id=%s",
+            node_name,
+            context.workflow_id,
+        )
+
+    return {
+        "workflow_id": context.workflow_id,
+        "purchase_request": context.purchase_request,
+        "validated_request": context.validated_request,
+        "budget_status": context.budget_status,
+        "supplier_route": context.supplier_route,
+        "exception_flags": context.exception_flags,
+        "agent_outputs": context.agent_outputs,
+        "final_recommendation": context.final_recommendation,
+        "selected_route": context.selected_route,
+        "route_condition": context.route_condition,
+        "explanation": context.explanation,
+        "audit_reference": context.audit_reference,
+        "audit_record": context.audit_record,
+        "errors": context.errors,
+        "node_trace": trace,
+    }
+
+
+def build_purchase_workflow_graph(agents, audit_service):
+    (
+        intake_agent,
+        budget_agent,
+        supplier_agent,
+        exception_agent,
+        decision_agent,
+    ) = agents
+
+    def initialize_context(state: PurchaseWorkflowGraphState):
+        context = WorkflowContext(
+            workflow_id=state["workflow_id"],
+            purchase_request=state["purchase_request"],
+        )
+        return _state_from_context(
+            context,
+            "initialize_context",
+            "Workflow context initialized",
+        )
+
+    def run_intake(state: PurchaseWorkflowGraphState):
+        context = _context_from_state(state)
+        context = intake_agent.run(context)
+        return _state_from_context(
+            context,
+            "purchase_intake",
+            context.agent_outputs[-1]["status"],
+        )
+
+    def run_budget(state: PurchaseWorkflowGraphState):
+        context = _context_from_state(state)
+        context = budget_agent.run(context)
+        return _state_from_context(
+            context,
+            "budget",
+            context.budget_status["status"],
+        )
+
+    def run_supplier(state: PurchaseWorkflowGraphState):
+        context = _context_from_state(state)
+        context = supplier_agent.run(context)
+        return _state_from_context(
+            context,
+            "supplier_path",
+            context.supplier_route["status"],
+        )
+
+    def run_exception(state: PurchaseWorkflowGraphState):
+        context = _context_from_state(state)
+        context = exception_agent.run(context)
+        return _state_from_context(
+            context,
+            "exception",
+            context.exception_flags["status"],
+        )
+
+    def run_decision(state: PurchaseWorkflowGraphState):
+        context = _context_from_state(state)
+        context = decision_agent.run(context)
+
+        recommendation = context.final_recommendation["recommendation"]
+        context.selected_route = select_route(recommendation)
+        context.route_condition = ROUTE_CONDITIONS[context.selected_route]
+
+        return _state_from_context(
+            context,
+            "routing_decision",
+            (
+                f"{recommendation} selected route "
+                f"{context.selected_route}"
+            ),
+        )
+
+    def create_route_node(route_name: str, node_name: str):
+        def route_node(state: PurchaseWorkflowGraphState):
+            context = _context_from_state(state)
+
+            if context.selected_route != route_name:
+                raise ValueError(
+                    f"Route node {node_name} received "
+                    f"selected route {context.selected_route}"
+                )
+
+            return _state_from_context(
+                context,
+                node_name,
+                context.route_condition or route_name,
+            )
+
+        return route_node
+
+    def create_explanation_and_audit(state: PurchaseWorkflowGraphState):
+        context = _context_from_state(state)
+        request = context.purchase_request
+
+        context.explanation = (
+            f"Purchase request {request.request_id} received "
+            f"recommendation: "
+            f"{context.final_recommendation['recommendation']}. "
+            f"Reason: {context.final_recommendation['reason']}"
+        )
+
+        context.audit_reference = f"AUDIT-{context.workflow_id}"
+
+        # Add this node to the trace BEFORE creating the audit record.
+        # This ensures the stored audit contains the complete trace.
+        context.node_trace.append({
+            "node": "explanation_audit",
+            "status": "completed",
+            "workflow_id": context.workflow_id,
+            "output": "Explanation created and audit record stored",
+        })
+
+        logger.info(
+            "LangGraph node completed: explanation_audit | workflow_id=%s",
+            context.workflow_id,
+        )
+
+        context.audit_record = audit_service.create_record(context)
+
+        # Do not append the explanation_audit event a second time.
+        return _state_from_context(
+            context,
+            "explanation_audit",
+            "Explanation created and audit record stored",
+            add_trace=False,
+        )
+
+    graph = StateGraph(PurchaseWorkflowGraphState)
+
+    graph.add_node("initialize_context", initialize_context)
+    graph.add_node("purchase_intake", run_intake)
+    graph.add_node("budget", run_budget)
+    graph.add_node("supplier_path", run_supplier)
+    graph.add_node("exception", run_exception)
+    graph.add_node("routing_decision", run_decision)
+
+    graph.add_node(
+        "request_info_route",
+        create_route_node("MISSING_DATA", "request_info_route"),
+    )
+    graph.add_node(
+        "budget_review_route",
+        create_route_node("BUDGET_FLAG", "budget_review_route"),
+    )
+    graph.add_node(
+        "exception_review_route",
+        create_route_node("EXCEPTION", "exception_review_route"),
+    )
+    graph.add_node(
+        "clean_procurement_route",
+        create_route_node("CLEAN", "clean_procurement_route"),
+    )
+
+    graph.add_node("explanation_audit", create_explanation_and_audit)
+
+    graph.add_edge(START, "initialize_context")
+    graph.add_edge("initialize_context", "purchase_intake")
+    graph.add_edge("purchase_intake", "budget")
+    graph.add_edge("budget", "supplier_path")
+    graph.add_edge("supplier_path", "exception")
+    graph.add_edge("exception", "routing_decision")
+
+    graph.add_conditional_edges(
+        "routing_decision",
+        lambda state: state["selected_route"],
+        {
+            "MISSING_DATA": "request_info_route",
+            "BUDGET_FLAG": "budget_review_route",
+            "EXCEPTION": "exception_review_route",
+            "CLEAN": "clean_procurement_route",
+        },
+    )
+
+    graph.add_edge("request_info_route", "explanation_audit")
+    graph.add_edge("budget_review_route", "explanation_audit")
+    graph.add_edge("exception_review_route", "explanation_audit")
+    graph.add_edge("clean_procurement_route", "explanation_audit")
+
+    graph.add_edge("explanation_audit", END)
+
+    return graph.compile()
+</file>
+
 <file path="backend/app/models/__init__.py">
 
 </file>
@@ -653,34 +702,6 @@ class PurchaseRequest(BaseModel):
     preferred_supplier: bool
     urgency: Urgency = Urgency.NORMAL
     exception_reason: str | None = Field(default=None, max_length=500)
-</file>
-
-<file path="backend/app/models/workflow_context.py">
-from typing import Any
-from pydantic import BaseModel, Field
-
-from backend.app.models.purchase_request import PurchaseRequest
-
-
-class WorkflowContext(BaseModel):
-
-    workflow_id: str
-    purchase_request: PurchaseRequest
-
-    validated_request: dict[str, Any] | None = None
-    budget_status: dict[str, Any] | None = None
-    supplier_route: dict[str, Any] | None = None
-    exception_flags: dict[str, Any] | None = None
-
-    agent_outputs: list[dict[str, Any]] = Field(default_factory=list)
-
-    final_recommendation: dict[str, Any] | None = None
-    explanation: str | None = None
-    audit_reference: str | None = None
-    audit_record: dict[str, Any] | None = None
-
-    errors: list[str] = Field(default_factory=list)
-    node_trace: list[dict[str, Any]] = Field(default_factory=list)
 </file>
 
 <file path="backend/app/rules/__init__.py">
@@ -738,6 +759,9 @@ class AuditService:
             "major_agent_outputs": context.agent_outputs,
             "triggered_rules": triggered_rules,
             "final_recommendation": context.final_recommendation,
+            "selected_route": context.selected_route,
+            "route_condition": context.route_condition,
+            "node_trace": context.node_trace,
             "errors": context.errors,
             "fallback_information": (
                 "Required information was missing; budget evaluation was skipped."
@@ -753,62 +777,167 @@ class AuditService:
         return self.records.get(audit_reference)
 </file>
 
-<file path="backend/app/services/purchase_workflow_service.py">
-from uuid import uuid4
-
-from backend.app.models.purchase_request import PurchaseRequest
-from backend.app.models.workflow_context import WorkflowContext
-
-from backend.app.agents.purchase_intake_agent import PurchaseIntakeAgent
-from backend.app.agents.budget_agent import BudgetAgent
-from backend.app.agents.supplier_path_agent import SupplierPathAgent
-from backend.app.agents.exception_agent import ExceptionAgent
-from backend.app.agents.purchase_routing_decision_agent import (
-    PurchaseRoutingDecisionAgent,
-)
-
-from backend.app.services.audit_service import AuditService
-from backend.app.graphs.purchase_workflow_graph import (
-    build_purchase_workflow_graph,
-)
-
-
-class PurchaseWorkflowService:
-
-    def __init__(self):
-        self.agents = [
-            PurchaseIntakeAgent(),
-            BudgetAgent(),
-            SupplierPathAgent(),
-            ExceptionAgent(),
-            PurchaseRoutingDecisionAgent(),
-        ]
-
-        self.audit_service = AuditService()
-
-        self.graph = build_purchase_workflow_graph(
-            self.agents,
-            self.audit_service,
-        )
-
-    def run(self, purchase_request: PurchaseRequest) -> WorkflowContext:
-
-        initial_state = {
-            "workflow_id": f"WF-{uuid4().hex[:8].upper()}",
-            "purchase_request": purchase_request,
-            "node_trace": [],
-        }
-
-        result = self.graph.invoke(initial_state)
-
-        return WorkflowContext.model_validate(result)
-
-    def get_audit_record(self, audit_reference: str):
-        return self.audit_service.get_record(audit_reference)
-</file>
-
 <file path="backend/app/__init__.py">
 
+</file>
+
+<file path="backend/tests/test_purchase_workflow_graph.py">
+from backend.app.models.purchase_request import PurchaseRequest
+from backend.app.services.purchase_workflow_service import PurchaseWorkflowService
+
+
+def create_validation_request():
+    return PurchaseRequest(
+        request_id="PR-2026-001",
+        requester_name="Phase 2.2 graph test",
+        category="OFFICE_SUPPLIES",
+        amount="15000.00",
+        cost_center="CC-100",
+        budget_available=True,
+        preferred_supplier=True,
+        urgency="NORMAL",
+        exception_reason=None,
+    )
+
+
+def test_langgraph_executes_nodes_through_conditional_clean_route():
+    service = PurchaseWorkflowService()
+    result = service.run(create_validation_request())
+
+    expected_nodes = [
+        "initialize_context",
+        "purchase_intake",
+        "budget",
+        "supplier_path",
+        "exception",
+        "routing_decision",
+        "clean_procurement_route",
+        "explanation_audit",
+    ]
+
+    actual_nodes = [event["node"] for event in result.node_trace]
+
+    assert actual_nodes == expected_nodes
+    assert all(event["status"] == "completed" for event in result.node_trace)
+
+
+def test_langgraph_preserves_preferred_supplier_recommendation():
+    service = PurchaseWorkflowService()
+    result = service.run(create_validation_request())
+
+    assert result.final_recommendation["recommendation"] == "PREFERRED_SUPPLIER"
+    assert result.final_recommendation["reason"] == (
+        "Preferred supplier is available and no exception was identified."
+    )
+    assert result.selected_route == "CLEAN"
+    assert result.route_condition == (
+        "Final recommendation is STANDARD_PROCUREMENT or PREFERRED_SUPPLIER"
+    )
+    assert result.errors == []
+
+
+def test_langgraph_preserves_audit_retrieval_and_agent_sequence():
+    service = PurchaseWorkflowService()
+    result = service.run(create_validation_request())
+
+    retrieved_record = service.get_audit_record(result.audit_reference)
+
+    assert retrieved_record is not None
+    assert retrieved_record["audit_reference"] == result.audit_reference
+    assert retrieved_record["agent_execution_sequence"] == [
+        "Purchase Intake Agent",
+        "Budget Agent",
+        "Supplier Path Agent",
+        "Exception Agent",
+        "Purchase Routing Decision Agent",
+    ]
+
+    assert retrieved_record["selected_route"] == "CLEAN"
+    assert retrieved_record["route_condition"] == result.route_condition
+    assert retrieved_record["node_trace"] == result.node_trace
+    assert retrieved_record["node_trace"][-1]["node"] == "explanation_audit"
+
+import pytest
+
+
+@pytest.mark.parametrize(
+    "overrides, expected_recommendation, expected_route, expected_node",
+    [
+        (
+            {
+                "category": None,
+                "amount": None,
+                "cost_center": None,
+            },
+            "REQUEST_INFO",
+            "MISSING_DATA",
+            "request_info_route",
+        ),
+        (
+            {"budget_available": False},
+            "BUDGET_REVIEW",
+            "BUDGET_FLAG",
+            "budget_review_route",
+        ),
+        (
+            {"exception_reason": "Requires exception review"},
+            "EXCEPTION_REVIEW",
+            "EXCEPTION",
+            "exception_review_route",
+        ),
+        (
+            {},
+            "STANDARD_PROCUREMENT",
+            "CLEAN",
+            "clean_procurement_route",
+        ),
+        (
+            {"preferred_supplier": True},
+            "PREFERRED_SUPPLIER",
+            "CLEAN",
+            "clean_procurement_route",
+        ),
+    ],
+)
+def test_conditional_routes_and_audit(
+    overrides,
+    expected_recommendation,
+    expected_route,
+    expected_node,
+):
+    data = {
+        "request_id": "PR-ROUTE-TEST",
+        "requester_name": "Phase 2.2 Route Tester",
+        "category": "OFFICE_SUPPLIES",
+        "amount": "1500.00",
+        "cost_center": "CC-101",
+        "budget_available": True,
+        "preferred_supplier": False,
+        "urgency": "NORMAL",
+        "exception_reason": None,
+    }
+    data.update(overrides)
+
+    service = PurchaseWorkflowService()
+    result = service.run(PurchaseRequest(**data))
+
+    assert result.final_recommendation["recommendation"] == (
+        expected_recommendation
+    )
+    assert result.selected_route == expected_route
+
+    actual_nodes = [event["node"] for event in result.node_trace]
+
+    assert expected_node in actual_nodes
+    assert actual_nodes[-2] == expected_node
+    assert actual_nodes[-1] == "explanation_audit"
+
+    retrieved_record = service.get_audit_record(result.audit_reference)
+
+    assert retrieved_record is not None
+    assert retrieved_record["selected_route"] == expected_route
+    assert retrieved_record["route_condition"] == result.route_condition
+    assert retrieved_record["node_trace"] == result.node_trace
 </file>
 
 <file path="backend/tests/test_purchase_workflow.py">
@@ -913,40 +1042,72 @@ EXPOSE 8000
 CMD ["uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 </file>
 
-<file path="backend/requirements.txt">
-fastapi==0.165.1
-pydantic==2.14.4
-uvicorn==0.55.0
-langgraph==1.3.0
-</file>
-
 <file path="docs/ARCHITECTURE.md">
 # Architecture
 
-React frontend → FastAPI backend → five sequential agents → deterministic recommendation → explanation → audit record.
+React frontend -> FastAPI backend -> LangGraph StateGraph -> five specialized agents -> deterministic recommendation -> conditional route -> explanation and audit.
 
-## Agents
-1. Purchase Intake Agent
-2. Budget Agent
-3. Supplier Path Agent
-4. Exception Agent
-5. Purchase Routing Decision Agent
+## Five agents
+
+1. Purchase Intake Agent (`purchase_intake`)
+2. Budget Agent (`budget`)
+3. Supplier Path Agent (`supplier_path`)
+4. Exception Agent (`exception`)
+5. Purchase Routing Decision Agent (`routing_decision`)
+
+The existing agents retain their responsibilities. The purchase-routing decision agent remains the sole authority for the deterministic business recommendation.
+
+## Graph execution
+
+The graph initializes a run-scoped workflow context and executes the five agents in order:
+
+`initialize_context` -> `purchase_intake` -> `budget` -> `supplier_path` -> `exception` -> `routing_decision`
+
+After `routing_decision`, LangGraph selects one conditional route based on `final_recommendation`.
+
+| Route | Recommendation | Route node |
+|---|---|---|
+| MISSING_DATA | REQUEST_INFO | `request_info_route` |
+| BUDGET_FLAG | BUDGET_REVIEW | `budget_review_route` |
+| EXCEPTION | EXCEPTION_REVIEW | `exception_review_route` |
+| CLEAN | STANDARD_PROCUREMENT or PREFERRED_SUPPLIER | `clean_procurement_route` |
+
+All route nodes converge on `explanation_audit`, followed by END.
+
+Route nodes record the selected workflow path. They do not change the recommendation or authorize or execute purchases.
+
+## Workflow context and audit
+
+The workflow context and API response include:
+
+- `selected_route`
+- `route_condition`
+- `node_trace`
+
+The ordered node trace records completed graph nodes, workflow ID, and output summary. The `explanation_audit` node is appended before the audit record is created.
+
+Audit records include workflow ID, request reference, timestamp, agent execution sequence and outputs, triggered rules, final recommendation, selected route, route condition, complete node trace, errors, and fallback information.
+
+Audit storage is in memory. Records are lost when the backend restarts or is redeployed.
 
 ## API
+
 - GET /
 - GET /health
 - POST /api/purchase-requests/route
 - GET /api/audits/{audit_reference}
 
-Audit records include workflow ID, request reference, timestamp, agent execution sequence and outputs, triggered rules, recommendation, errors and fallback information.
+## Scope boundaries
 
-Audit storage is in memory. No external ERP integration or automatic purchasing is included.
+The workflow preserves deterministic procurement decision rules. No LLM, RAG, vector database, MCP, external ERP integration, automatic purchase authorization, or purchase execution is included.
 </file>
 
 <file path="docs/DECISION_RULES.md">
 # Decision Rules
 
-Budget threshold: ₹50,000.
+Budget threshold: INR 50,000.
+
+## Deterministic recommendation priority
 
 | Priority | Condition | Recommendation |
 |---|---|---|
@@ -956,11 +1117,28 @@ Budget threshold: ₹50,000.
 | 4 | Exception reason provided | EXCEPTION_REVIEW |
 | 5 | No earlier condition applies | STANDARD_PROCUREMENT |
 
-The first applicable rule determines the recommendation.
+The first applicable rule determines the recommendation. The purchase-routing decision agent is the sole authority for this decision.
 
-Example: ₹15,000, budget available, no preferred supplier, no exception → STANDARD_PROCUREMENT.
+Example: INR 15,000, budget available, no preferred supplier, no exception -> STANDARD_PROCUREMENT.
 
-The system recommends routes; it does not automatically authorize purchases.
+## LangGraph conditional routing
+
+After the deterministic recommendation is produced, LangGraph selects a workflow route. This routing layer does not modify the recommendation or introduce additional business decision rules.
+
+| Route condition | Recommendation | Route node |
+|---|---|---|
+| MISSING_DATA | REQUEST_INFO | `request_info_route` |
+| BUDGET_FLAG | BUDGET_REVIEW | `budget_review_route` |
+| EXCEPTION | EXCEPTION_REVIEW | `exception_review_route` |
+| CLEAN | STANDARD_PROCUREMENT or PREFERRED_SUPPLIER | `clean_procurement_route` |
+
+All four route nodes converge on `explanation_audit`.
+
+The workflow records `selected_route`, `route_condition`, and the ordered `node_trace` in the workflow result and audit record.
+
+## Scope
+
+The system recommends procurement routes; it does not authorize, approve, place, or execute purchases. The deterministic recommendation priority above remains unchanged by conditional routing.
 </file>
 
 <file path="evidence/FUNCTIONAL_VALIDATION.md">
@@ -1381,6 +1559,91 @@ services:
     restart: unless-stopped
 </file>
 
+<file path="backend/app/models/workflow_context.py">
+from typing import Any
+from pydantic import BaseModel, Field
+
+from backend.app.models.purchase_request import PurchaseRequest
+
+
+class WorkflowContext(BaseModel):
+
+    workflow_id: str
+    purchase_request: PurchaseRequest
+
+    validated_request: dict[str, Any] | None = None
+    budget_status: dict[str, Any] | None = None
+    supplier_route: dict[str, Any] | None = None
+    exception_flags: dict[str, Any] | None = None
+
+    agent_outputs: list[dict[str, Any]] = Field(default_factory=list)
+
+    final_recommendation: dict[str, Any] | None = None
+    selected_route: str | None = None
+    route_condition: str | None = None
+
+    explanation: str | None = None
+    audit_reference: str | None = None
+    audit_record: dict[str, Any] | None = None
+
+    errors: list[str] = Field(default_factory=list)
+    node_trace: list[dict[str, Any]] = Field(default_factory=list)
+</file>
+
+<file path="backend/app/services/purchase_workflow_service.py">
+from uuid import uuid4
+
+from backend.app.models.purchase_request import PurchaseRequest
+from backend.app.models.workflow_context import WorkflowContext
+
+from backend.app.agents.purchase_intake_agent import PurchaseIntakeAgent
+from backend.app.agents.budget_agent import BudgetAgent
+from backend.app.agents.supplier_path_agent import SupplierPathAgent
+from backend.app.agents.exception_agent import ExceptionAgent
+from backend.app.agents.purchase_routing_decision_agent import (
+    PurchaseRoutingDecisionAgent,
+)
+
+from backend.app.services.audit_service import AuditService
+from backend.app.graphs.purchase_workflow_graph import (
+    build_purchase_workflow_graph,
+)
+
+
+class PurchaseWorkflowService:
+
+    def __init__(self):
+        self.agents = [
+            PurchaseIntakeAgent(),
+            BudgetAgent(),
+            SupplierPathAgent(),
+            ExceptionAgent(),
+            PurchaseRoutingDecisionAgent(),
+        ]
+
+        self.audit_service = AuditService()
+
+        self.graph = build_purchase_workflow_graph(
+            self.agents,
+            self.audit_service,
+        )
+
+    def run(self, purchase_request: PurchaseRequest) -> WorkflowContext:
+
+        initial_state = {
+            "workflow_id": f"WF-{uuid4().hex[:8].upper()}",
+            "purchase_request": purchase_request,
+            "node_trace": [],
+        }
+
+        result = self.graph.invoke(initial_state)
+
+        return WorkflowContext.model_validate(result)
+
+    def get_audit_record(self, audit_reference: str):
+        return self.audit_service.get_record(audit_reference)
+</file>
+
 <file path="backend/app/main.py">
 import os
 
@@ -1453,6 +1716,13 @@ def get_audit_record(audit_reference: str):
         )
 
     return record
+</file>
+
+<file path="backend/requirements.txt">
+fastapi==0.165.1
+pydantic==2.14.4
+uvicorn==0.55.0
+langgraph==1.3.0
 </file>
 
 <file path="frontend/src/App.css">
@@ -1670,6 +1940,171 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.6 Consolas, m
   .decision-evidence { padding: 13px; }
   .workflow-input, .workflow-output { padding: 14px; }
 }
+
+
+/* Phase 2.2: conditional routing and LangGraph execution trace */
+
+.conditional-routing,
+.execution-trace-card,
+.audit-trace-result {
+  margin-top: 24px;
+  padding: 22px;
+  border: 1px solid var(--border-color, #e5e7eb);
+  border-radius: 14px;
+  background: var(--surface-secondary, #fafbfc);
+}
+
+.conditional-routing h3,
+.execution-trace-card h3 {
+  margin: 6px 0 16px;
+}
+
+.route-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.route-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border-color, #e5e7eb);
+  border-radius: 10px;
+  background: var(--surface-primary, #fff);
+}
+
+.route-card strong {
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+}
+
+.route-card span {
+  font-size: 0.9rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.route-card small {
+  color: var(--text-muted, #6b7280);
+  overflow-wrap: anywhere;
+}
+
+.route-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 18px 0;
+}
+
+.route-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid var(--border-color, #e5e7eb);
+  border-radius: 10px;
+  background: var(--surface-primary, #fff);
+}
+
+.route-summary span {
+  color: var(--text-muted, #6b7280);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.route-summary strong {
+  overflow-wrap: anywhere;
+}
+
+.node-trace-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.node-trace-item {
+  padding: 0 0 18px;
+  border-bottom: 1px solid var(--border-color, #e5e7eb);
+}
+
+.node-trace-item + .node-trace-item {
+  padding-top: 16px;
+}
+
+.node-trace-item:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.node-trace-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.trace-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--surface-tertiary, #eef0f3);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.node-trace-heading strong {
+  flex: 1;
+  text-transform: capitalize;
+  overflow-wrap: anywhere;
+}
+
+.trace-status {
+  flex: 0 0 auto;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.trace-status.completed {
+  color: #16804a;
+}
+
+.node-trace-item p {
+  margin: 7px 0 0 42px;
+  color: var(--text-muted, #6b7280);
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+}
+
+.trace-empty {
+  color: var(--text-muted, #6b7280);
+}
+
+.audit-trace-result details {
+  margin-top: 16px;
+}
+
+@media (max-width: 700px) {
+  .route-grid,
+  .route-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .node-trace-heading {
+    flex-wrap: wrap;
+  }
+}
 </file>
 
 <file path="frontend/.env.example">
@@ -1760,6 +2195,9 @@ type WorkflowResult = {
   explanation: string;
   audit_reference: string;
   audit_record: Record<string, unknown>;
+  selected_route?: string | null;
+  route_condition?: string | null;
+  node_trace?: Array<Record<string, unknown>>;
   errors: string[];
 };
 
@@ -1787,6 +2225,38 @@ const agentDescriptions: Record<string, string> = {
 
 function pretty(value: unknown) {
   return JSON.stringify(value, null, 2);
+}
+
+function NodeTrace({ trace }: { trace: unknown }) {
+  const entries = Array.isArray(trace) ? trace : [];
+
+  if (entries.length === 0) {
+    return <p className="trace-empty">No execution trace was returned.</p>;
+  }
+
+  return (
+    <ol className="node-trace-list">
+      {entries.map((item, index) => {
+        const event = item as Record<string, unknown>;
+        const node = String(event.node ?? `Node ${index + 1}`);
+        const status = String(event.status ?? "unknown");
+        const output = String(event.output ?? "");
+
+        return (
+          <li className="node-trace-item" key={`${node}-${index}`}>
+            <div className="node-trace-heading">
+              <span className="trace-number">{String(index + 1).padStart(2, "0")}</span>
+              <strong>{node.replaceAll("_", " ")}</strong>
+              <span className={`trace-status ${status.toLowerCase()}`}>
+                {status.replaceAll("_", " ")}
+              </span>
+            </div>
+            {output && <p>{output}</p>}
+          </li>
+        );
+      })}
+    </ol>
+  );
 }
 
 function App() {
@@ -2050,7 +2520,7 @@ function App() {
             <div>
               <div className="eyebrow">HOW THE SYSTEM WORKS</div>
               <h2>Five-agent procurement workflow</h2>
-              <p>One request moves through five specialized agents in a fixed execution sequence.</p>
+              <p>Five specialized agents process the request. LangGraph then selects one conditional route based on the final recommendation. All routes converge on explanation and audit.</p>
             </div>
             <span className="step-tag">DETERMINISTIC</span>
           </div>
@@ -2118,10 +2588,40 @@ function App() {
           <div className="workflow-connector">↓</div>
 
           <div className="workflow-output">
-            <span className="workflow-node-label">DECISION → EXPLANATION → AUDIT</span>
-            <strong>Recommendation with traceable evidence</strong>
-            <p>The workflow produces an explanation and an audit record containing the execution sequence, agent outputs, triggered rules, recommendation, errors and fallback information.</p>
+            <span className="workflow-node-label">EXPLANATION AND AUDIT</span>
+            <strong>Converged explanation and audit node</strong>
+            <p>Every conditional route converges on explanation_audit. The audit record includes the selected route, route condition, ordered LangGraph node trace, agent outputs, triggered rules, recommendation, errors and fallback information.</p>
           </div>
+
+          <div className="conditional-routing">
+            <div className="eyebrow">LANGGRAPH CONDITIONAL ROUTING</div>
+            <h3>Four possible routes after the routing decision</h3>
+            <div className="route-grid">
+              <div className="route-card">
+                <strong>MISSING_DATA</strong>
+                <span>REQUEST_INFO</span>
+                <small>request_info_route</small>
+              </div>
+              <div className="route-card">
+                <strong>BUDGET_FLAG</strong>
+                <span>BUDGET_REVIEW</span>
+                <small>budget_review_route</small>
+              </div>
+              <div className="route-card">
+                <strong>EXCEPTION</strong>
+                <span>EXCEPTION_REVIEW</span>
+                <small>exception_review_route</small>
+              </div>
+              <div className="route-card">
+                <strong>CLEAN</strong>
+                <span>STANDARD_PROCUREMENT or PREFERRED_SUPPLIER</span>
+                <small>clean_procurement_route</small>
+              </div>
+            </div>
+            <p className="workflow-note">The routing decision agent remains the business-policy authority. Conditional route nodes record the selected path; they do not authorize or execute purchases.</p>
+          </div>
+
+          <div className="workflow-connector">?</div>
 
           <div className="context-explainer">
             <div className="eyebrow">SHARED WORKFLOW CONTEXT</div>
@@ -2137,6 +2637,9 @@ function App() {
               <span>final_recommendation</span>
               <span>explanation</span>
               <span>audit_reference</span>
+              <span>selected_route</span>
+              <span>route_condition</span>
+              <span>node_trace</span>
               <span>errors</span>
             </div>
           </div>
@@ -2188,6 +2691,13 @@ function App() {
                 })}
               </div>
 
+              <div className="execution-trace-card">
+                <div className="eyebrow">LANGGRAPH EXECUTION TRACE</div>
+                <h3>Actual node execution order</h3>
+                <p>Ordered node events returned by the backend for this workflow run.</p>
+                <NodeTrace trace={result.node_trace} />
+              </div>
+
               <div className="context-live-view">
                 <div className="eyebrow">LIVE WORKFLOW CONTEXT</div>
                 <h3>Actual data from this execution</h3>
@@ -2212,6 +2722,16 @@ function App() {
                 <span className="decision-tag">DETERMINISTIC</span>
               </div>
               <p className="reason-text">{result.final_recommendation?.reason}</p>
+              <div className="route-summary">
+                <div>
+                  <span>SELECTED LANGGRAPH ROUTE</span>
+                  <strong>{result.selected_route || "Not returned"}</strong>
+                </div>
+                <div>
+                  <span>ROUTE CONDITION</span>
+                  <strong>{result.route_condition || "Not returned"}</strong>
+                </div>
+              </div>
               <div className="explanation-box">
                 <strong>Decision explanation</strong>
                 <p>{result.explanation}</p>
@@ -2267,7 +2787,29 @@ function App() {
             <button className="primary-button" type="submit">Retrieve audit →</button>
           </form>
           {auditError && <div className="alert error-alert">{auditError}</div>}
-          {auditResult && <pre className="json-output">{pretty(auditResult)}</pre>}
+          {auditResult && (
+            <div className="audit-trace-result">
+              <div className="route-summary">
+                <div>
+                  <span>SELECTED LANGGRAPH ROUTE</span>
+                  <strong>{String(auditResult.selected_route ?? "Not returned")}</strong>
+                </div>
+                <div>
+                  <span>ROUTE CONDITION</span>
+                  <strong>{String(auditResult.route_condition ?? "Not returned")}</strong>
+                </div>
+              </div>
+              <div className="execution-trace-card">
+                <div className="eyebrow">STORED LANGGRAPH EXECUTION TRACE</div>
+                <h3>Audited node execution order</h3>
+                <NodeTrace trace={auditResult.node_trace} />
+              </div>
+              <details>
+                <summary>Inspect complete retrieved audit record</summary>
+                <pre className="json-output">{pretty(auditResult)}</pre>
+              </details>
+            </div>
+          )}
           {result?.audit_record && (
             <details className="audit-inline">
               <summary>View audit record from latest workflow</summary>
@@ -2457,7 +2999,7 @@ For local Vite development, leave `VITE_API_BASE_URL` empty so the Vite developm
 - The application does not authorize, place, or execute purchases.
 - The system provides procurement routing recommendations only.
 - Cloud deployment and successful validation do not constitute production security certification or formal program acceptance.
-- Phase 1 used sequential orchestration. In Phase 2.1, the existing deterministic workflow was migrated to LangGraph linear orchestration. No LLM-based workflow features have been introduced.
+- Phase 1 used sequential orchestration. Phase 2.1 migrated the workflow to LangGraph linear orchestration. Phase 2.2 added conditional routing while preserving the existing deterministic business rules. No LLM-based workflow features have been introduced.
 
 ## Phase 2.1 - LangGraph Linear Orchestration
 
@@ -2504,6 +3046,64 @@ Each completed node adds an entry to `node_trace`, including the node name, comp
 - Frontend production build: passed
 
 Phase 2.1 validation was performed locally. The public Render deployment has not been updated as part of this local migration validation.
+
+## Phase 2.2 - LangGraph Conditional Routing
+
+Phase 2.2 evolves the Phase 2.1 LangGraph workflow by adding meaningful conditional routing after the `routing_decision` node.
+
+The five existing agents and the deterministic purchase-routing decision logic remain unchanged. The decision agent remains the sole authority for determining the business recommendation. LangGraph uses that recommendation to select the appropriate workflow route.
+
+### Conditional route mapping
+
+| Route condition | Final recommendation | LangGraph route node |
+|---|---|---|
+| MISSING_DATA | REQUEST_INFO | `request_info_route` |
+| BUDGET_FLAG | BUDGET_REVIEW | `budget_review_route` |
+| EXCEPTION | EXCEPTION_REVIEW | `exception_review_route` |
+| CLEAN | STANDARD_PROCUREMENT or PREFERRED_SUPPLIER | `clean_procurement_route` |
+
+All four route nodes converge on `explanation_audit`, which creates the explanation and stores the audit record.
+
+### Workflow execution
+
+START -> initialize_context -> purchase_intake -> budget -> supplier_path -> exception -> routing_decision -> conditional route -> explanation_audit -> END
+
+The selected route does not authorize, approve, place, or execute a purchase. It records the workflow path corresponding to the recommendation already produced by the deterministic decision agent.
+
+### Workflow context and audit trace
+
+The workflow response exposes:
+
+- `selected_route`: selected route identifier.
+- `route_condition`: explanation of the condition that selected the route.
+- `node_trace`: ordered execution trace containing completed graph nodes and their output summaries.
+
+The audit record also stores `selected_route`, `route_condition`, and the complete `node_trace`. The `explanation_audit` node is included in the trace before the audit record is created, so the stored trace includes the final workflow node.
+
+### Frontend changes
+
+The frontend displays the four conditional route branches, the selected route, its condition, and the actual graph node execution trace. Audit lookup also displays the stored route metadata and trace.
+
+### Phase 2.2 local validation
+
+- Backend Python compilation: passed.
+- Backend automated tests: 15 passed.
+- Frontend TypeScript and production build: passed.
+- Git whitespace check: passed.
+- Conditional route scenarios: covered by graph tests.
+- Audit route metadata and node trace: covered by graph tests and workflow inspection.
+
+Phase 2.2 validation is local. The public Render deployment has not yet been updated with these Phase 2.2 changes.
+
+### Phase 2.2 scope boundaries
+
+- Existing five agent implementations and responsibilities are preserved.
+- Existing deterministic recommendation priority is preserved.
+- Conditional routing is based on the final recommendation.
+- All four route nodes converge on `explanation_audit`.
+- No LLM, RAG, vector database, or MCP functionality is introduced.
+- No external ERP or supplier integration is introduced.
+- The application continues to recommend procurement routes; it does not authorize or execute purchases.
 </file>
 
 </files>

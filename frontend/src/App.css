@@ -1,4 +1,4 @@
-﻿.app-shell { min-height: 100vh; }
+.app-shell { min-height: 100vh; }
 .sidebar {
   width: 248px; position: fixed; inset: 0 auto 0 0; background: #101d33;
   color: #fff; padding: 27px 18px; display: flex; flex-direction: column; z-index: 5;
@@ -211,4 +211,169 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.6 Consolas, m
   .context-explainer, .decision-priority, .context-live-view,
   .decision-evidence { padding: 13px; }
   .workflow-input, .workflow-output { padding: 14px; }
+}
+
+
+/* Phase 2.2: conditional routing and LangGraph execution trace */
+
+.conditional-routing,
+.execution-trace-card,
+.audit-trace-result {
+  margin-top: 24px;
+  padding: 22px;
+  border: 1px solid var(--border-color, #e5e7eb);
+  border-radius: 14px;
+  background: var(--surface-secondary, #fafbfc);
+}
+
+.conditional-routing h3,
+.execution-trace-card h3 {
+  margin: 6px 0 16px;
+}
+
+.route-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.route-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border-color, #e5e7eb);
+  border-radius: 10px;
+  background: var(--surface-primary, #fff);
+}
+
+.route-card strong {
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+}
+
+.route-card span {
+  font-size: 0.9rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.route-card small {
+  color: var(--text-muted, #6b7280);
+  overflow-wrap: anywhere;
+}
+
+.route-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 18px 0;
+}
+
+.route-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid var(--border-color, #e5e7eb);
+  border-radius: 10px;
+  background: var(--surface-primary, #fff);
+}
+
+.route-summary span {
+  color: var(--text-muted, #6b7280);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.route-summary strong {
+  overflow-wrap: anywhere;
+}
+
+.node-trace-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.node-trace-item {
+  padding: 0 0 18px;
+  border-bottom: 1px solid var(--border-color, #e5e7eb);
+}
+
+.node-trace-item + .node-trace-item {
+  padding-top: 16px;
+}
+
+.node-trace-item:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.node-trace-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.trace-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--surface-tertiary, #eef0f3);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.node-trace-heading strong {
+  flex: 1;
+  text-transform: capitalize;
+  overflow-wrap: anywhere;
+}
+
+.trace-status {
+  flex: 0 0 auto;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.trace-status.completed {
+  color: #16804a;
+}
+
+.node-trace-item p {
+  margin: 7px 0 0 42px;
+  color: var(--text-muted, #6b7280);
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+}
+
+.trace-empty {
+  color: var(--text-muted, #6b7280);
+}
+
+.audit-trace-result details {
+  margin-top: 16px;
+}
+
+@media (max-width: 700px) {
+  .route-grid,
+  .route-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .node-trace-heading {
+    flex-wrap: wrap;
+  }
 }

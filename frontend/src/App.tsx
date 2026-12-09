@@ -14,6 +14,9 @@ type WorkflowResult = {
   explanation: string;
   audit_reference: string;
   audit_record: Record<string, unknown>;
+  selected_route?: string | null;
+  route_condition?: string | null;
+  node_trace?: Array<Record<string, unknown>>;
   errors: string[];
 };
 
@@ -41,6 +44,38 @@ const agentDescriptions: Record<string, string> = {
 
 function pretty(value: unknown) {
   return JSON.stringify(value, null, 2);
+}
+
+function NodeTrace({ trace }: { trace: unknown }) {
+  const entries = Array.isArray(trace) ? trace : [];
+
+  if (entries.length === 0) {
+    return <p className="trace-empty">No execution trace was returned.</p>;
+  }
+
+  return (
+    <ol className="node-trace-list">
+      {entries.map((item, index) => {
+        const event = item as Record<string, unknown>;
+        const node = String(event.node ?? `Node ${index + 1}`);
+        const status = String(event.status ?? "unknown");
+        const output = String(event.output ?? "");
+
+        return (
+          <li className="node-trace-item" key={`${node}-${index}`}>
+            <div className="node-trace-heading">
+              <span className="trace-number">{String(index + 1).padStart(2, "0")}</span>
+              <strong>{node.replaceAll("_", " ")}</strong>
+              <span className={`trace-status ${status.toLowerCase()}`}>
+                {status.replaceAll("_", " ")}
+              </span>
+            </div>
+            {output && <p>{output}</p>}
+          </li>
+        );
+      })}
+    </ol>
+  );
 }
 
 function App() {
@@ -304,7 +339,7 @@ function App() {
             <div>
               <div className="eyebrow">HOW THE SYSTEM WORKS</div>
               <h2>Five-agent procurement workflow</h2>
-              <p>One request moves through five specialized agents in a fixed execution sequence.</p>
+              <p>Five specialized agents process the request. LangGraph then selects one conditional route based on the final recommendation. All routes converge on explanation and audit.</p>
             </div>
             <span className="step-tag">DETERMINISTIC</span>
           </div>
@@ -372,10 +407,40 @@ function App() {
           <div className="workflow-connector">↓</div>
 
           <div className="workflow-output">
-            <span className="workflow-node-label">DECISION → EXPLANATION → AUDIT</span>
-            <strong>Recommendation with traceable evidence</strong>
-            <p>The workflow produces an explanation and an audit record containing the execution sequence, agent outputs, triggered rules, recommendation, errors and fallback information.</p>
+            <span className="workflow-node-label">EXPLANATION AND AUDIT</span>
+            <strong>Converged explanation and audit node</strong>
+            <p>Every conditional route converges on explanation_audit. The audit record includes the selected route, route condition, ordered LangGraph node trace, agent outputs, triggered rules, recommendation, errors and fallback information.</p>
           </div>
+
+          <div className="conditional-routing">
+            <div className="eyebrow">LANGGRAPH CONDITIONAL ROUTING</div>
+            <h3>Four possible routes after the routing decision</h3>
+            <div className="route-grid">
+              <div className="route-card">
+                <strong>MISSING_DATA</strong>
+                <span>REQUEST_INFO</span>
+                <small>request_info_route</small>
+              </div>
+              <div className="route-card">
+                <strong>BUDGET_FLAG</strong>
+                <span>BUDGET_REVIEW</span>
+                <small>budget_review_route</small>
+              </div>
+              <div className="route-card">
+                <strong>EXCEPTION</strong>
+                <span>EXCEPTION_REVIEW</span>
+                <small>exception_review_route</small>
+              </div>
+              <div className="route-card">
+                <strong>CLEAN</strong>
+                <span>STANDARD_PROCUREMENT or PREFERRED_SUPPLIER</span>
+                <small>clean_procurement_route</small>
+              </div>
+            </div>
+            <p className="workflow-note">The routing decision agent remains the business-policy authority. Conditional route nodes record the selected path; they do not authorize or execute purchases.</p>
+          </div>
+
+          <div className="workflow-connector">?</div>
 
           <div className="context-explainer">
             <div className="eyebrow">SHARED WORKFLOW CONTEXT</div>
@@ -391,6 +456,9 @@ function App() {
               <span>final_recommendation</span>
               <span>explanation</span>
               <span>audit_reference</span>
+              <span>selected_route</span>
+              <span>route_condition</span>
+              <span>node_trace</span>
               <span>errors</span>
             </div>
           </div>
@@ -442,6 +510,13 @@ function App() {
                 })}
               </div>
 
+              <div className="execution-trace-card">
+                <div className="eyebrow">LANGGRAPH EXECUTION TRACE</div>
+                <h3>Actual node execution order</h3>
+                <p>Ordered node events returned by the backend for this workflow run.</p>
+                <NodeTrace trace={result.node_trace} />
+              </div>
+
               <div className="context-live-view">
                 <div className="eyebrow">LIVE WORKFLOW CONTEXT</div>
                 <h3>Actual data from this execution</h3>
@@ -466,6 +541,16 @@ function App() {
                 <span className="decision-tag">DETERMINISTIC</span>
               </div>
               <p className="reason-text">{result.final_recommendation?.reason}</p>
+              <div className="route-summary">
+                <div>
+                  <span>SELECTED LANGGRAPH ROUTE</span>
+                  <strong>{result.selected_route || "Not returned"}</strong>
+                </div>
+                <div>
+                  <span>ROUTE CONDITION</span>
+                  <strong>{result.route_condition || "Not returned"}</strong>
+                </div>
+              </div>
               <div className="explanation-box">
                 <strong>Decision explanation</strong>
                 <p>{result.explanation}</p>
@@ -521,7 +606,29 @@ function App() {
             <button className="primary-button" type="submit">Retrieve audit →</button>
           </form>
           {auditError && <div className="alert error-alert">{auditError}</div>}
-          {auditResult && <pre className="json-output">{pretty(auditResult)}</pre>}
+          {auditResult && (
+            <div className="audit-trace-result">
+              <div className="route-summary">
+                <div>
+                  <span>SELECTED LANGGRAPH ROUTE</span>
+                  <strong>{String(auditResult.selected_route ?? "Not returned")}</strong>
+                </div>
+                <div>
+                  <span>ROUTE CONDITION</span>
+                  <strong>{String(auditResult.route_condition ?? "Not returned")}</strong>
+                </div>
+              </div>
+              <div className="execution-trace-card">
+                <div className="eyebrow">STORED LANGGRAPH EXECUTION TRACE</div>
+                <h3>Audited node execution order</h3>
+                <NodeTrace trace={auditResult.node_trace} />
+              </div>
+              <details>
+                <summary>Inspect complete retrieved audit record</summary>
+                <pre className="json-output">{pretty(auditResult)}</pre>
+              </details>
+            </div>
+          )}
           {result?.audit_record && (
             <details className="audit-inline">
               <summary>View audit record from latest workflow</summary>
