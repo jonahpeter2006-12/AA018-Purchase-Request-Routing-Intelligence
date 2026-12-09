@@ -39,7 +39,7 @@ def root():
         "application": "Purchase Request Routing Intelligence",
         "case_id": "AA018",
         "status": "running",
-        "phase": "Phase 1 - Deterministic Agentic AI MVP",
+        "phase": "Phase 2.2 - LangGraph Conditional Routing",
     }
 
 

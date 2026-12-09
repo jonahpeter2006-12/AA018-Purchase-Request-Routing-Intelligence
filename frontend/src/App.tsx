@@ -638,7 +638,7 @@ function App() {
         </section>
 
         <footer className="footer">
-          AA018 Purchase Request Routing Intelligence <span>·</span> Deterministic Agentic AI MVP
+          AA018 Purchase Request Routing Intelligence <span>·</span> Phase 2.2 - LangGraph Conditional Routing
         </footer>
       </main>
     </div>
