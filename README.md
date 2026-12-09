@@ -1,4 +1,4 @@
-﻿# AA018 - Purchase Request Routing Intelligence
+# AA018 - Purchase Request Routing Intelligence
 
 Explainable procurement routing using five specialized agents and deterministic rules.
 
@@ -167,4 +167,50 @@ For local Vite development, leave `VITE_API_BASE_URL` empty so the Vite developm
 - The application does not authorize, place, or execute purchases.
 - The system provides procurement routing recommendations only.
 - Cloud deployment and successful validation do not constitute production security certification or formal program acceptance.
-- No LangGraph or LLM-based workflow features are included in this phase.
+- Phase 1 used sequential orchestration. In Phase 2.1, the existing deterministic workflow was migrated to LangGraph linear orchestration. No LLM-based workflow features have been introduced.
+
+## Phase 2.1 - LangGraph Linear Orchestration
+
+The existing deterministic purchase-routing workflow now executes through a compiled LangGraph StateGraph. The existing five agents and procurement decision rules are reused without changing their business logic.
+
+### Component mapping
+
+| Existing component | LangGraph implementation |
+|---|---|
+| Run-scoped WorkflowContext | PurchaseWorkflowGraphState |
+| Sequential workflow service | Compiled StateGraph |
+| Purchase Intake Agent | purchase_intake node |
+| Budget Agent | budget node |
+| Supplier Path Agent | supplier_path node |
+| Exception Agent | exception node |
+| Purchase Routing Decision Agent | routing_decision node |
+| Explanation and audit creation | explanation_audit node |
+
+### Linear execution order
+
+START -> initialize_context -> purchase_intake -> budget -> supplier_path -> exception -> routing_decision -> explanation_audit -> END
+
+Each completed node adds an entry to `node_trace`, including the node name, completion status, workflow ID, and output summary. The trace is included in the workflow API response.
+
+### Phase 2.1 scope
+
+- Existing five agent implementations are reused.
+- Existing deterministic procurement rules are preserved.
+- The graph uses linear edges only; conditional routing has not been introduced.
+- No LLM, RAG, vector database, or MCP features are included.
+- Existing recommendation, explanation, and audit behavior is preserved.
+- The frontend continues to use the existing workflow response fields.
+
+### Local validation
+
+- LangGraph dependency: `langgraph==1.3.0`
+- Graph compilation and node execution: passed
+- Original backend tests: 7 passed
+- Additional graph tests: 3 passed
+- Combined backend tests: 10 passed
+- Preferred supplier recommendation parity: passed
+- Five-agent audit sequence and audit retrieval: passed
+- Local FastAPI health and workflow API validation: passed
+- Frontend production build: passed
+
+Phase 2.1 validation was performed locally. The public Render deployment has not been updated as part of this local migration validation.

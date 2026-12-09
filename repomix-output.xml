@@ -49,6 +49,9 @@ backend/
       purchase_intake_agent.py
       purchase_routing_decision_agent.py
       supplier_path_agent.py
+    graphs/
+      __init__.py
+      purchase_workflow_graph.py
     models/
       __init__.py
       purchase_request.py
@@ -62,6 +65,7 @@ backend/
     __init__.py
     main.py
   tests/
+    test_purchase_workflow_graph.py
     test_purchase_workflow.py
   Dockerfile
   requirements.txt
@@ -104,6 +108,268 @@ README.md
 
 <files>
 This section contains the contents of the repository's files.
+
+<file path="backend/app/graphs/__init__.py">
+
+</file>
+
+<file path="backend/app/graphs/purchase_workflow_graph.py">
+from typing import Any, TypedDict
+import logging
+
+from langgraph.graph import END, START, StateGraph
+
+from backend.app.models.purchase_request import PurchaseRequest
+from backend.app.models.workflow_context import WorkflowContext
+
+
+logger = logging.getLogger(__name__)
+
+
+class PurchaseWorkflowGraphState(TypedDict, total=False):
+    workflow_id: str
+    purchase_request: PurchaseRequest
+    validated_request: dict[str, Any] | None
+    budget_status: dict[str, Any] | None
+    supplier_route: dict[str, Any] | None
+    exception_flags: dict[str, Any] | None
+    agent_outputs: list[dict[str, Any]]
+    final_recommendation: dict[str, Any] | None
+    explanation: str | None
+    audit_reference: str | None
+    audit_record: dict[str, Any] | None
+    errors: list[str]
+    node_trace: list[dict[str, Any]]
+
+
+def _context_from_state(state: PurchaseWorkflowGraphState) -> WorkflowContext:
+    return WorkflowContext(
+        workflow_id=state["workflow_id"],
+        purchase_request=state["purchase_request"],
+        validated_request=state.get("validated_request"),
+        budget_status=state.get("budget_status"),
+        supplier_route=state.get("supplier_route"),
+        exception_flags=state.get("exception_flags"),
+        agent_outputs=state.get("agent_outputs", []),
+        final_recommendation=state.get("final_recommendation"),
+        explanation=state.get("explanation"),
+        audit_reference=state.get("audit_reference"),
+        audit_record=state.get("audit_record"),
+        errors=state.get("errors", []),
+        node_trace=state.get("node_trace", []),
+    )
+
+
+def _state_from_context(
+    context: WorkflowContext,
+    node_name: str,
+    output: str,
+) -> PurchaseWorkflowGraphState:
+    trace = list(context.node_trace)
+    event = {
+        "node": node_name,
+        "status": "completed",
+        "workflow_id": context.workflow_id,
+        "output": output,
+    }
+    trace.append(event)
+
+    logger.info(
+        "LangGraph node completed: %s | workflow_id=%s",
+        node_name,
+        context.workflow_id,
+    )
+
+    return {
+        "workflow_id": context.workflow_id,
+        "purchase_request": context.purchase_request,
+        "validated_request": context.validated_request,
+        "budget_status": context.budget_status,
+        "supplier_route": context.supplier_route,
+        "exception_flags": context.exception_flags,
+        "agent_outputs": context.agent_outputs,
+        "final_recommendation": context.final_recommendation,
+        "explanation": context.explanation,
+        "audit_reference": context.audit_reference,
+        "audit_record": context.audit_record,
+        "errors": context.errors,
+        "node_trace": trace,
+    }
+
+
+def build_purchase_workflow_graph(agents, audit_service):
+    (
+        intake_agent,
+        budget_agent,
+        supplier_agent,
+        exception_agent,
+        decision_agent,
+    ) = agents
+
+    def initialize_context(state: PurchaseWorkflowGraphState):
+        context = WorkflowContext(
+            workflow_id=state["workflow_id"],
+            purchase_request=state["purchase_request"],
+        )
+        return _state_from_context(
+            context,
+            "initialize_context",
+            "Workflow context initialized",
+        )
+
+    def run_intake(state: PurchaseWorkflowGraphState):
+        context = _context_from_state(state)
+        context = intake_agent.run(context)
+        return _state_from_context(
+            context,
+            "purchase_intake",
+            context.agent_outputs[-1]["status"],
+        )
+
+    def run_budget(state: PurchaseWorkflowGraphState):
+        context = _context_from_state(state)
+        context = budget_agent.run(context)
+        return _state_from_context(
+            context,
+            "budget",
+            context.budget_status["status"],
+        )
+
+    def run_supplier(state: PurchaseWorkflowGraphState):
+        context = _context_from_state(state)
+        context = supplier_agent.run(context)
+        return _state_from_context(
+            context,
+            "supplier_path",
+            context.supplier_route["status"],
+        )
+
+    def run_exception(state: PurchaseWorkflowGraphState):
+        context = _context_from_state(state)
+        context = exception_agent.run(context)
+        return _state_from_context(
+            context,
+            "exception",
+            context.exception_flags["status"],
+        )
+
+    def run_decision(state: PurchaseWorkflowGraphState):
+        context = _context_from_state(state)
+        context = decision_agent.run(context)
+        return _state_from_context(
+            context,
+            "routing_decision",
+            context.final_recommendation["recommendation"],
+        )
+
+    def create_explanation_and_audit(state: PurchaseWorkflowGraphState):
+        context = _context_from_state(state)
+        request = context.purchase_request
+
+        context.explanation = (
+            f"Purchase request {request.request_id} received "
+            f"recommendation: "
+            f"{context.final_recommendation['recommendation']}. "
+            f"Reason: {context.final_recommendation['reason']}"
+        )
+
+        context.audit_reference = f"AUDIT-{context.workflow_id}"
+        context.audit_record = audit_service.create_record(context)
+
+        return _state_from_context(
+            context,
+            "explanation_audit",
+            "Explanation created and audit record stored",
+        )
+
+    graph = StateGraph(PurchaseWorkflowGraphState)
+
+    graph.add_node("initialize_context", initialize_context)
+    graph.add_node("purchase_intake", run_intake)
+    graph.add_node("budget", run_budget)
+    graph.add_node("supplier_path", run_supplier)
+    graph.add_node("exception", run_exception)
+    graph.add_node("routing_decision", run_decision)
+    graph.add_node("explanation_audit", create_explanation_and_audit)
+
+    graph.add_edge(START, "initialize_context")
+    graph.add_edge("initialize_context", "purchase_intake")
+    graph.add_edge("purchase_intake", "budget")
+    graph.add_edge("budget", "supplier_path")
+    graph.add_edge("supplier_path", "exception")
+    graph.add_edge("exception", "routing_decision")
+    graph.add_edge("routing_decision", "explanation_audit")
+    graph.add_edge("explanation_audit", END)
+
+    return graph.compile()
+</file>
+
+<file path="backend/tests/test_purchase_workflow_graph.py">
+from backend.app.models.purchase_request import PurchaseRequest
+from backend.app.services.purchase_workflow_service import PurchaseWorkflowService
+
+
+def create_validation_request():
+    return PurchaseRequest(
+        request_id="PR-2026-001",
+        requester_name="Phase 2.1 graph test",
+        category="OFFICE_SUPPLIES",
+        amount="15000.00",
+        cost_center="CC-100",
+        budget_available=True,
+        preferred_supplier=True,
+        urgency="NORMAL",
+        exception_reason=None,
+    )
+
+
+def test_langgraph_executes_nodes_in_linear_order():
+    service = PurchaseWorkflowService()
+    result = service.run(create_validation_request())
+
+    expected_nodes = [
+        "initialize_context",
+        "purchase_intake",
+        "budget",
+        "supplier_path",
+        "exception",
+        "routing_decision",
+        "explanation_audit",
+    ]
+
+    actual_nodes = [event["node"] for event in result.node_trace]
+
+    assert actual_nodes == expected_nodes
+    assert all(event["status"] == "completed" for event in result.node_trace)
+
+
+def test_langgraph_preserves_preferred_supplier_recommendation():
+    service = PurchaseWorkflowService()
+    result = service.run(create_validation_request())
+
+    assert result.final_recommendation["recommendation"] == "PREFERRED_SUPPLIER"
+    assert result.final_recommendation["reason"] == (
+        "Preferred supplier is available and no exception was identified."
+    )
+    assert result.errors == []
+
+
+def test_langgraph_preserves_audit_retrieval_and_agent_sequence():
+    service = PurchaseWorkflowService()
+    result = service.run(create_validation_request())
+
+    retrieved_record = service.get_audit_record(result.audit_reference)
+
+    assert retrieved_record is not None
+    assert retrieved_record["audit_reference"] == result.audit_reference
+    assert retrieved_record["agent_execution_sequence"] == [
+        "Purchase Intake Agent",
+        "Budget Agent",
+        "Supplier Path Agent",
+        "Exception Agent",
+        "Purchase Routing Decision Agent",
+    ]
+</file>
 
 <file path="backend/app/agents/__init__.py">
 
@@ -414,6 +680,7 @@ class WorkflowContext(BaseModel):
     audit_record: dict[str, Any] | None = None
 
     errors: list[str] = Field(default_factory=list)
+    node_trace: list[dict[str, Any]] = Field(default_factory=list)
 </file>
 
 <file path="backend/app/rules/__init__.py">
@@ -501,6 +768,9 @@ from backend.app.agents.purchase_routing_decision_agent import (
 )
 
 from backend.app.services.audit_service import AuditService
+from backend.app.graphs.purchase_workflow_graph import (
+    build_purchase_workflow_graph,
+)
 
 
 class PurchaseWorkflowService:
@@ -516,28 +786,22 @@ class PurchaseWorkflowService:
 
         self.audit_service = AuditService()
 
+        self.graph = build_purchase_workflow_graph(
+            self.agents,
+            self.audit_service,
+        )
+
     def run(self, purchase_request: PurchaseRequest) -> WorkflowContext:
 
-        context = WorkflowContext(
-            workflow_id=f"WF-{uuid4().hex[:8].upper()}",
-            purchase_request=purchase_request,
-        )
+        initial_state = {
+            "workflow_id": f"WF-{uuid4().hex[:8].upper()}",
+            "purchase_request": purchase_request,
+            "node_trace": [],
+        }
 
-        for agent in self.agents:
-            context = agent.run(context)
+        result = self.graph.invoke(initial_state)
 
-        context.explanation = (
-            f"Purchase request {purchase_request.request_id} received "
-            f"recommendation: "
-            f"{context.final_recommendation['recommendation']}. "
-            f"Reason: {context.final_recommendation['reason']}"
-        )
-
-        context.audit_reference = f"AUDIT-{context.workflow_id}"
-
-        context.audit_record = self.audit_service.create_record(context)
-
-        return context
+        return WorkflowContext.model_validate(result)
 
     def get_audit_record(self, audit_reference: str):
         return self.audit_service.get_record(audit_reference)
@@ -653,6 +917,7 @@ CMD ["uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 fastapi==0.165.1
 pydantic==2.14.4
 uvicorn==0.55.0
+langgraph==1.3.0
 </file>
 
 <file path="docs/ARCHITECTURE.md">
@@ -821,44 +1086,6 @@ dist/
 *.log
 .env
 .env.*
-!.env.example
-</file>
-
-<file path="frontend/.env.example">
-# Leave empty for local Vite development (uses the Vite proxy).
-# For a hosted frontend, set this to your public backend API URL.
-VITE_API_BASE_URL=
-</file>
-
-<file path="frontend/.gitignore">
-# Logs
-logs
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
-
-node_modules
-dist
-dist-ssr
-*.local
-
-# Editor directories and files
-.vscode/*
-!.vscode/extensions.json
-.idea
-.DS_Store
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
-
-.vercel
-.env*
-
 !.env.example
 </file>
 
@@ -1104,39 +1331,6 @@ dist/
 !.env.example
 *.log
 repomix-output.xml
-</file>
-
-<file path=".gitignore">
-# Python
-.venv/
-venv/
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.coverage
-
-# Node
-node_modules/
-frontend/node_modules/
-frontend/dist/
-
-# Environment and secrets
-.env
-.env.*
-!.env.example
-
-# Editors and operating system
-.vscode/
-.idea/
-.DS_Store
-Thumbs.db
-
-# Logs
-*.log
-.vercel
-.env*
-!.env.example
-!frontend/.env.example
 </file>
 
 <file path="docker-compose.yml">
@@ -1478,177 +1672,75 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.6 Consolas, m
 }
 </file>
 
-<file path="README.md">
-# AA018 - Purchase Request Routing Intelligence
+<file path="frontend/.env.example">
+# Leave empty for local Vite development (uses the Vite proxy).
+# For a hosted frontend, set this to your public backend API URL.
+VITE_API_BASE_URL=
+</file>
 
-Explainable procurement routing using five specialized agents and deterministic rules.
+<file path="frontend/.gitignore">
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
 
-## Project overview
+node_modules
+dist
+dist-ssr
+*.local
 
-A deterministic agentic AI MVP that recommends procurement routes and review levels.
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
 
-Business Input -> Run-scoped Shared Workflow Context -> Five Agents -> Deterministic Decision -> Explanation -> Audit
+.vercel
+.env*
 
-The system recommends routes; it does not authorize or execute purchases.
+!.env.example
+</file>
 
-## Technology
+<file path=".gitignore">
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
 
-- React, TypeScript, Vite
-- Python 3.11, FastAPI, Pydantic
-- Docker and Docker Compose
-- Nginx reverse proxy
-- Render cloud hosting
+# Node
+node_modules/
+frontend/node_modules/
+frontend/dist/
 
-## Five agents
+# Environment and secrets
+.env
+.env.*
+!.env.example
 
-1. Purchase Intake Agent
-2. Budget Agent
-3. Supplier Path Agent
-4. Exception Agent
-5. Purchase Routing Decision Agent
+# Editors and operating system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
 
-Budget review threshold: INR 50,000.
-
-## Deterministic decision priority
-
-1. Missing required category, amount, or cost center -> REQUEST_INFO
-2. Budget unavailable or amount above INR 50,000 -> BUDGET_REVIEW
-3. Preferred supplier available and no exception -> PREFERRED_SUPPLIER
-4. Configured exception reason -> EXCEPTION_REVIEW
-5. Otherwise -> STANDARD_PROCUREMENT
-
-The recommendation is a routing suggestion, not a purchase approval.
-
-## Public cloud deployment
-
-The application is deployed using two Render services.
-
-- Public frontend: https://aa018-purchase-routing-frontend.onrender.com
-- Backend API: https://aa018-purchase-routing-api.onrender.com
-- Backend health: https://aa018-purchase-routing-api.onrender.com/health
-
-### Render backend service
-
-- Service name: aa018-purchase-routing-api
-- Runtime: Python 3
-- Python version: 3.11.0
-- Repository branch: master
-- Root directory: repository root
-- Build command: `pip install -r backend/requirements.txt`
-- Start command: `uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT`
-
-Environment variable:
-
-- `CORS_ORIGINS=https://aa018-purchase-routing-frontend.onrender.com`
-
-### Render frontend static site
-
-- Service name: aa018-purchase-routing-frontend
-- Repository branch: master
-- Root directory: `frontend`
-- Build command: `npm install && npm run build`
-- Publish directory: `dist`
-
-Environment variable:
-
-- `VITE_API_BASE_URL=https://aa018-purchase-routing-api.onrender.com`
-
-The frontend uses this configured backend URL for health checks, workflow submission, and audit retrieval. The backend CORS configuration allows the deployed frontend origin.
-
-No credentials or API secrets are required in the repository. Deployment configuration is supplied through the hosting service environment settings.
-
-### Cloud validation evidence
-
-A workflow was submitted through the public frontend and its audit was retrieved from the deployed backend.
-
-- Request ID: `PR-2026-001`
-- Workflow ID: `WF-D711BA3D`
-- Audit reference: `AUDIT-WF-D711BA3D`
-- Final recommendation: `PREFERRED_SUPPLIER`
-- Explanation: Preferred supplier is available and no exception was identified.
-- Triggered rule: `PREFERRED_SUPPLIER_ROUTE`
-- Agent execution: all five agents completed in the defined sequence
-- Errors: none (`[]`)
-- Fallback information: `null`
-- Audit retrieval through the public backend: passed
-
-The frontend displayed API Connected and showed the workflow result, agent outputs, shared workflow context, decision explanation, and audit details.
-
-Note: Render free services may spin down when inactive. The first request after inactivity can take longer while the service starts.
-
-## Run locally with Docker
-
-From the project root:
-
-- Build: `docker compose build`
-- Start: `docker compose up -d`
-- Status: `docker compose ps`
-- Stop: `docker compose down`
-
-Local URLs:
-
-- Frontend: http://localhost:3010/
-- Backend health: http://localhost:8010/health
-- Frontend health: http://localhost:3010/health
-- API documentation: http://localhost:8010/docs
-
-### Docker port mapping
-
-| Service | Host port | Container port |
-|---|---:|---:|
-| Frontend / Nginx | 3010 | 80 |
-| Backend / FastAPI | 8010 | 8000 |
-
-Nginx forwards API and health requests to the backend service inside the Docker Compose network.
-
-## Local development
-
-Backend:
-
-`.\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000`
-
-Frontend (run inside the frontend directory):
-
-`npm run dev`
-
-For local Vite development, leave `VITE_API_BASE_URL` empty so the Vite development proxy is used. For a hosted frontend, set it to the public backend API URL.
-
-## Validation
-
-- Backend automated tests: 7 passed
-- API routing scenarios: 5/5 passed
-- API audit retrieval scenarios: 5/5 passed
-- Frontend production build: passed
-- npm audit: 0 vulnerabilities
-- Docker Compose configuration: valid
-- Backend and frontend Docker images: built successfully
-- Both Docker containers: healthy
-- Frontend through Nginx: passed
-- Five-agent Docker workflow: passed
-- Docker audit retrieval: passed
-- Public cloud frontend: loaded successfully
-- Public backend health endpoint: healthy
-- Hosted frontend-to-backend connection: passed
-- Public cloud five-agent workflow: passed
-- Public cloud audit retrieval: passed
-
-## Docker workflow evidence
-
-- Workflow ID: `WF-C5A0A48D`
-- Audit reference: `AUDIT-WF-C5A0A48D`
-- Recommendation: `PREFERRED_SUPPLIER`
-- Triggered rule: `PREFERRED_SUPPLIER_ROUTE`
-- Errors: none
-
-## Limitations
-
-- Routing is deterministic and rule-based.
-- Audit records are stored in memory and are lost when the backend restarts or is redeployed.
-- No live ERP or supplier integration is implemented.
-- The application does not authorize, place, or execute purchases.
-- The system provides procurement routing recommendations only.
-- Cloud deployment and successful validation do not constitute production security certification or formal program acceptance.
-- No LangGraph or LLM-based workflow features are included in this phase.
+# Logs
+*.log
+.vercel
+.env*
+!.env.example
+!frontend/.env.example
 </file>
 
 <file path="frontend/src/App.tsx">
@@ -2193,6 +2285,225 @@ function App() {
 }
 
 export default App;
+</file>
+
+<file path="README.md">
+# AA018 - Purchase Request Routing Intelligence
+
+Explainable procurement routing using five specialized agents and deterministic rules.
+
+## Project overview
+
+A deterministic agentic AI MVP that recommends procurement routes and review levels.
+
+Business Input -> Run-scoped Shared Workflow Context -> Five Agents -> Deterministic Decision -> Explanation -> Audit
+
+The system recommends routes; it does not authorize or execute purchases.
+
+## Technology
+
+- React, TypeScript, Vite
+- Python 3.11, FastAPI, Pydantic
+- Docker and Docker Compose
+- Nginx reverse proxy
+- Render cloud hosting
+
+## Five agents
+
+1. Purchase Intake Agent
+2. Budget Agent
+3. Supplier Path Agent
+4. Exception Agent
+5. Purchase Routing Decision Agent
+
+Budget review threshold: INR 50,000.
+
+## Deterministic decision priority
+
+1. Missing required category, amount, or cost center -> REQUEST_INFO
+2. Budget unavailable or amount above INR 50,000 -> BUDGET_REVIEW
+3. Preferred supplier available and no exception -> PREFERRED_SUPPLIER
+4. Configured exception reason -> EXCEPTION_REVIEW
+5. Otherwise -> STANDARD_PROCUREMENT
+
+The recommendation is a routing suggestion, not a purchase approval.
+
+## Public cloud deployment
+
+The application is deployed using two Render services.
+
+- Public frontend: https://aa018-purchase-routing-frontend.onrender.com
+- Backend API: https://aa018-purchase-routing-api.onrender.com
+- Backend health: https://aa018-purchase-routing-api.onrender.com/health
+
+### Render backend service
+
+- Service name: aa018-purchase-routing-api
+- Runtime: Python 3
+- Python version: 3.11.0
+- Repository branch: master
+- Root directory: repository root
+- Build command: `pip install -r backend/requirements.txt`
+- Start command: `uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT`
+
+Environment variable:
+
+- `CORS_ORIGINS=https://aa018-purchase-routing-frontend.onrender.com`
+
+### Render frontend static site
+
+- Service name: aa018-purchase-routing-frontend
+- Repository branch: master
+- Root directory: `frontend`
+- Build command: `npm install && npm run build`
+- Publish directory: `dist`
+
+Environment variable:
+
+- `VITE_API_BASE_URL=https://aa018-purchase-routing-api.onrender.com`
+
+The frontend uses this configured backend URL for health checks, workflow submission, and audit retrieval. The backend CORS configuration allows the deployed frontend origin.
+
+No credentials or API secrets are required in the repository. Deployment configuration is supplied through the hosting service environment settings.
+
+### Cloud validation evidence
+
+A workflow was submitted through the public frontend and its audit was retrieved from the deployed backend.
+
+- Request ID: `PR-2026-001`
+- Workflow ID: `WF-D711BA3D`
+- Audit reference: `AUDIT-WF-D711BA3D`
+- Final recommendation: `PREFERRED_SUPPLIER`
+- Explanation: Preferred supplier is available and no exception was identified.
+- Triggered rule: `PREFERRED_SUPPLIER_ROUTE`
+- Agent execution: all five agents completed in the defined sequence
+- Errors: none (`[]`)
+- Fallback information: `null`
+- Audit retrieval through the public backend: passed
+
+The frontend displayed API Connected and showed the workflow result, agent outputs, shared workflow context, decision explanation, and audit details.
+
+Note: Render free services may spin down when inactive. The first request after inactivity can take longer while the service starts.
+
+## Run locally with Docker
+
+From the project root:
+
+- Build: `docker compose build`
+- Start: `docker compose up -d`
+- Status: `docker compose ps`
+- Stop: `docker compose down`
+
+Local URLs:
+
+- Frontend: http://localhost:3010/
+- Backend health: http://localhost:8010/health
+- Frontend health: http://localhost:3010/health
+- API documentation: http://localhost:8010/docs
+
+### Docker port mapping
+
+| Service | Host port | Container port |
+|---|---:|---:|
+| Frontend / Nginx | 3010 | 80 |
+| Backend / FastAPI | 8010 | 8000 |
+
+Nginx forwards API and health requests to the backend service inside the Docker Compose network.
+
+## Local development
+
+Backend:
+
+`.\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000`
+
+Frontend (run inside the frontend directory):
+
+`npm run dev`
+
+For local Vite development, leave `VITE_API_BASE_URL` empty so the Vite development proxy is used. For a hosted frontend, set it to the public backend API URL.
+
+## Validation
+
+- Backend automated tests: 7 passed
+- API routing scenarios: 5/5 passed
+- API audit retrieval scenarios: 5/5 passed
+- Frontend production build: passed
+- npm audit: 0 vulnerabilities
+- Docker Compose configuration: valid
+- Backend and frontend Docker images: built successfully
+- Both Docker containers: healthy
+- Frontend through Nginx: passed
+- Five-agent Docker workflow: passed
+- Docker audit retrieval: passed
+- Public cloud frontend: loaded successfully
+- Public backend health endpoint: healthy
+- Hosted frontend-to-backend connection: passed
+- Public cloud five-agent workflow: passed
+- Public cloud audit retrieval: passed
+
+## Docker workflow evidence
+
+- Workflow ID: `WF-C5A0A48D`
+- Audit reference: `AUDIT-WF-C5A0A48D`
+- Recommendation: `PREFERRED_SUPPLIER`
+- Triggered rule: `PREFERRED_SUPPLIER_ROUTE`
+- Errors: none
+
+## Limitations
+
+- Routing is deterministic and rule-based.
+- Audit records are stored in memory and are lost when the backend restarts or is redeployed.
+- No live ERP or supplier integration is implemented.
+- The application does not authorize, place, or execute purchases.
+- The system provides procurement routing recommendations only.
+- Cloud deployment and successful validation do not constitute production security certification or formal program acceptance.
+- Phase 1 used sequential orchestration. In Phase 2.1, the existing deterministic workflow was migrated to LangGraph linear orchestration. No LLM-based workflow features have been introduced.
+
+## Phase 2.1 - LangGraph Linear Orchestration
+
+The existing deterministic purchase-routing workflow now executes through a compiled LangGraph StateGraph. The existing five agents and procurement decision rules are reused without changing their business logic.
+
+### Component mapping
+
+| Existing component | LangGraph implementation |
+|---|---|
+| Run-scoped WorkflowContext | PurchaseWorkflowGraphState |
+| Sequential workflow service | Compiled StateGraph |
+| Purchase Intake Agent | purchase_intake node |
+| Budget Agent | budget node |
+| Supplier Path Agent | supplier_path node |
+| Exception Agent | exception node |
+| Purchase Routing Decision Agent | routing_decision node |
+| Explanation and audit creation | explanation_audit node |
+
+### Linear execution order
+
+START -> initialize_context -> purchase_intake -> budget -> supplier_path -> exception -> routing_decision -> explanation_audit -> END
+
+Each completed node adds an entry to `node_trace`, including the node name, completion status, workflow ID, and output summary. The trace is included in the workflow API response.
+
+### Phase 2.1 scope
+
+- Existing five agent implementations are reused.
+- Existing deterministic procurement rules are preserved.
+- The graph uses linear edges only; conditional routing has not been introduced.
+- No LLM, RAG, vector database, or MCP features are included.
+- Existing recommendation, explanation, and audit behavior is preserved.
+- The frontend continues to use the existing workflow response fields.
+
+### Local validation
+
+- LangGraph dependency: `langgraph==1.3.0`
+- Graph compilation and node execution: passed
+- Original backend tests: 7 passed
+- Additional graph tests: 3 passed
+- Combined backend tests: 10 passed
+- Preferred supplier recommendation parity: passed
+- Five-agent audit sequence and audit retrieval: passed
+- Local FastAPI health and workflow API validation: passed
+- Frontend production build: passed
+
+Phase 2.1 validation was performed locally. The public Render deployment has not been updated as part of this local migration validation.
 </file>
 
 </files>

@@ -12,6 +12,9 @@ from backend.app.agents.purchase_routing_decision_agent import (
 )
 
 from backend.app.services.audit_service import AuditService
+from backend.app.graphs.purchase_workflow_graph import (
+    build_purchase_workflow_graph,
+)
 
 
 class PurchaseWorkflowService:
@@ -27,28 +30,22 @@ class PurchaseWorkflowService:
 
         self.audit_service = AuditService()
 
+        self.graph = build_purchase_workflow_graph(
+            self.agents,
+            self.audit_service,
+        )
+
     def run(self, purchase_request: PurchaseRequest) -> WorkflowContext:
 
-        context = WorkflowContext(
-            workflow_id=f"WF-{uuid4().hex[:8].upper()}",
-            purchase_request=purchase_request,
-        )
+        initial_state = {
+            "workflow_id": f"WF-{uuid4().hex[:8].upper()}",
+            "purchase_request": purchase_request,
+            "node_trace": [],
+        }
 
-        for agent in self.agents:
-            context = agent.run(context)
+        result = self.graph.invoke(initial_state)
 
-        context.explanation = (
-            f"Purchase request {purchase_request.request_id} received "
-            f"recommendation: "
-            f"{context.final_recommendation['recommendation']}. "
-            f"Reason: {context.final_recommendation['reason']}"
-        )
-
-        context.audit_reference = f"AUDIT-{context.workflow_id}"
-
-        context.audit_record = self.audit_service.create_record(context)
-
-        return context
+        return WorkflowContext.model_validate(result)
 
     def get_audit_record(self, audit_reference: str):
         return self.audit_service.get_record(audit_reference)

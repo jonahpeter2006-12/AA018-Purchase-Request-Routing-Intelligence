@@ -22,3 +22,4 @@ class WorkflowContext(BaseModel):
     audit_record: dict[str, Any] | None = None
 
     errors: list[str] = Field(default_factory=list)
+    node_trace: list[dict[str, Any]] = Field(default_factory=list)
