@@ -1,4 +1,4 @@
-﻿# AA018 - Purchase Request Routing Intelligence
+# AA018 - Purchase Request Routing Intelligence
 
 Explainable procurement routing using five specialized agents and deterministic rules.
 
@@ -335,23 +335,41 @@ are not included in the workflow response or audit metadata.
 ### Phase 2.3 local validation
 
 - Backend automated tests: 20 passed.
+- Python compilation: passed.
 - Frontend TypeScript and production build: passed.
 - Workflow API test: HTTP 200.
 - Deterministic recommendation: `PREFERRED_SUPPLIER`.
 - Selected conditional route: `CLEAN`.
-- Safe fallback summary: passed.
-- LLM metadata in audit record: passed.
+- Safe fallback behavior: passed.
+- LLM metadata persistence in audit record: passed.
 - Summarization node appears before `explanation_audit`: passed.
-- No external LLM API call was made during these checks.
+- Offline provider tests use mocked responses and do not make external API calls.
 
-The local verification exercised the fallback path. Successful live
-provider summarization has not yet been verified.
+### Phase 2.3 live deployment validation
+
+Live Gemini summarization was successfully verified against the deployed Render backend.
+
+- Backend URL: https://aa018-purchase-routing-api.onrender.com
+- Backend deployment commit: `82aeec6` (`Add Gemini provider support`).
+- Request ID: `PR-GEMINI-20261211-004`.
+- Workflow ID: `WF-77CB23D7`.
+- Audit reference: `AUDIT-WF-77CB23D7`.
+- Provider: `gemini`.
+- Model: `gemini-3.5-flash-lite`.
+- LLM status: `success`.
+- Fallback used: `false`.
+- Validation status: `passed`.
+- Procurement recommendation: `PREFERRED_SUPPLIER`.
+- Selected route: `CLEAN`.
+- Graph execution: all nine nodes completed.
+- Workflow errors: none.
+- Audit retrieval: HTTP 200; LLM metadata and node trace confirmed.
+
+The live audit record confirms that `summarize_justification` completed successfully before `explanation_audit`. The deterministic procurement recommendation and conditional route remained unchanged.
 
 ### Phase 2.3 deployment status
 
-Phase 2.3 has been validated locally. The existing public Render deployment
-has not yet been updated or verified against the Phase 2.3 implementation.
-
+The Phase 2.3 backend is deployed on Render and live Gemini provider summarization has been verified. The audit record confirms successful summarization, output validation, and complete graph execution.
 ### Phase 2.3 scope boundaries
 
 - The five existing procurement agents are retained.

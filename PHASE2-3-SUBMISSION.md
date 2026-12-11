@@ -10,7 +10,7 @@
 
 **Domain:** Procurement Operations
 
-**Status:** Local implementation and validation completed; deployment verification pending.
+**Status:** Implementation, local validation, Render deployment, and live Gemini verification completed.
 
 
 
@@ -122,22 +122,53 @@ The offline LLM tests use fake provider responses. They validate success-respons
 
 
 
-### 6. Deployment and provider verification status
+### 6. Deployment and live provider verification
 
+The Phase 2.3 backend is deployed and live Gemini summarization has been verified against the public Render API.
 
+**Deployment evidence**
 
-The existing Phase 2.2 Render deployment has not yet been updated and verified for Phase 2.3.
+- Backend: https://aa018-purchase-routing-api.onrender.com
+- Deployment commit: `82aeec6` — Add Gemini provider support.
+- Provider: `gemini`.
+- Model: `gemini-3.5-flash-lite`.
 
+**Live API test**
 
+| Field | Verified result |
+|---|---|
+| Request ID | `PR-GEMINI-20261211-004` |
+| Workflow ID | `WF-77CB23D7` |
+| Audit reference | `AUDIT-WF-77CB23D7` |
+| Procurement recommendation | `PREFERRED_SUPPLIER` |
+| Selected route | `CLEAN` |
+| LLM status | `success` |
+| LLM provider | `gemini` |
+| LLM model | `gemini-3.5-flash-lite` |
+| Fallback used | `false` |
+| Validation status | `passed` |
+| Workflow errors | None |
 
-A successful live OpenAI summarization response has not yet been verified. The local validation confirms safe fallback behavior without making an external API call.
+**Audit verification**
 
+The live audit endpoint returned the stored audit record successfully. It confirmed:
 
+- All five procurement agents executed.
+- All nine LangGraph nodes completed.
+- `summarize_justification` completed with `LLM status=success`.
+- `explanation_audit` stored the completed workflow record.
+- LLM provider, model, summary, fallback, and validation metadata were persisted.
+- No workflow errors or fallback information were recorded.
 
-Deployment and live-provider verification remain pending.
+The live summary was:
 
+> Office supplies are required for employee onboarding and daily procurement operations.
 
+The live test confirms that Gemini summarizes the justification without changing the deterministic procurement recommendation or conditional route.
 
+The earlier offline tests remain separately documented: they use mocked provider responses to verify success-response handling, invalid-output fallback, empty-input skipping, timeout fallback, and unsupported-provider fallback.
+
+### 7. Main implementation files
 ### 7. Main implementation files
 
 
@@ -182,4 +213,4 @@ Deployment and live-provider verification remain pending.
 
 
 
-**Submission note:** This report describes the locally implemented and validated Phase 2.3 scope. It does not claim that the Phase 2.3 version has been deployed or that a live LLM provider response has been verified.
+**Submission note:** This report includes local automated validation, the deployed Phase 2.3 backend, and successful live Gemini summarization verified through the public API and retrieved audit record. The LLM remains limited to justification summarization; deterministic procurement routing retains decision authority.
