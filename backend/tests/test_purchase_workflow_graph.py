@@ -28,6 +28,7 @@ def test_langgraph_executes_nodes_through_conditional_clean_route():
         "exception",
         "routing_decision",
         "clean_procurement_route",
+        "summarize_justification",
         "explanation_audit",
     ]
 
@@ -71,6 +72,9 @@ def test_langgraph_preserves_audit_retrieval_and_agent_sequence():
     assert retrieved_record["selected_route"] == "CLEAN"
     assert retrieved_record["route_condition"] == result.route_condition
     assert retrieved_record["node_trace"] == result.node_trace
+    assert retrieved_record["llm_status"] == "skipped"
+    assert retrieved_record["llm_summary"] is None
+    assert retrieved_record["llm_fallback_used"] is False
     assert retrieved_record["node_trace"][-1]["node"] == "explanation_audit"
 
 import pytest
@@ -145,8 +149,13 @@ def test_conditional_routes_and_audit(
     actual_nodes = [event["node"] for event in result.node_trace]
 
     assert expected_node in actual_nodes
-    assert actual_nodes[-2] == expected_node
+    assert actual_nodes[-3] == expected_node
+    assert actual_nodes[-2] == "summarize_justification"
     assert actual_nodes[-1] == "explanation_audit"
+
+    assert result.llm_status == "skipped"
+    assert result.llm_summary is None
+
 
     retrieved_record = service.get_audit_record(result.audit_reference)
 

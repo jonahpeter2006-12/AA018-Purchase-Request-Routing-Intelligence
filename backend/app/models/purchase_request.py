@@ -34,3 +34,4 @@ class PurchaseRequest(BaseModel):
     preferred_supplier: bool
     urgency: Urgency = Urgency.NORMAL
     exception_reason: str | None = Field(default=None, max_length=500)
+    justification: str | None = Field(default=None, max_length=1000)

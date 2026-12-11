@@ -1,5 +1,7 @@
 import os
+from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -30,6 +32,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# Load local backend configuration before initializing the LLM service.
+# Render-provided environment variables take precedence over the local .env file.
+BACKEND_ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
+load_dotenv(BACKEND_ENV_FILE, override=False)
+
 workflow_service = PurchaseWorkflowService()
 
 

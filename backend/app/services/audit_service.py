@@ -1,4 +1,4 @@
-﻿from datetime import datetime, timezone
+from datetime import datetime, timezone
 
 
 class AuditService:
@@ -46,6 +46,12 @@ class AuditService:
             "final_recommendation": context.final_recommendation,
             "selected_route": context.selected_route,
             "route_condition": context.route_condition,
+            "llm_summary": context.llm_summary,
+            "llm_status": context.llm_status,
+            "llm_provider": context.llm_provider,
+            "llm_model": context.llm_model,
+            "llm_fallback_used": context.llm_fallback_used,
+            "llm_validation_status": context.llm_validation_status,
             "node_trace": context.node_trace,
             "errors": context.errors,
             "fallback_information": (

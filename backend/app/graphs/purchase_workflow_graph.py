@@ -5,6 +5,7 @@ from langgraph.graph import END, START, StateGraph
 
 from backend.app.models.purchase_request import PurchaseRequest
 from backend.app.models.workflow_context import WorkflowContext
+from backend.app.services.llm_service import LLMService
 
 
 logger = logging.getLogger(__name__)
@@ -21,6 +22,12 @@ class PurchaseWorkflowGraphState(TypedDict, total=False):
     final_recommendation: dict[str, Any] | None
     selected_route: str | None
     route_condition: str | None
+    llm_summary: str | None
+    llm_status: str
+    llm_provider: str | None
+    llm_model: str | None
+    llm_fallback_used: bool
+    llm_validation_status: str | None
     explanation: str | None
     audit_reference: str | None
     audit_record: dict[str, Any] | None
@@ -69,6 +76,12 @@ def _context_from_state(state: PurchaseWorkflowGraphState) -> WorkflowContext:
         final_recommendation=state.get("final_recommendation"),
         selected_route=state.get("selected_route"),
         route_condition=state.get("route_condition"),
+        llm_summary=state.get("llm_summary"),
+        llm_status=state.get("llm_status", "not_started"),
+        llm_provider=state.get("llm_provider"),
+        llm_model=state.get("llm_model"),
+        llm_fallback_used=state.get("llm_fallback_used", False),
+        llm_validation_status=state.get("llm_validation_status"),
         explanation=state.get("explanation"),
         audit_reference=state.get("audit_reference"),
         audit_record=state.get("audit_record"),
@@ -111,6 +124,12 @@ def _state_from_context(
         "final_recommendation": context.final_recommendation,
         "selected_route": context.selected_route,
         "route_condition": context.route_condition,
+        "llm_summary": context.llm_summary,
+        "llm_status": context.llm_status,
+        "llm_provider": context.llm_provider,
+        "llm_model": context.llm_model,
+        "llm_fallback_used": context.llm_fallback_used,
+        "llm_validation_status": context.llm_validation_status,
         "explanation": context.explanation,
         "audit_reference": context.audit_reference,
         "audit_record": context.audit_record,
@@ -119,7 +138,10 @@ def _state_from_context(
     }
 
 
-def build_purchase_workflow_graph(agents, audit_service):
+def build_purchase_workflow_graph(agents, audit_service, llm_service=None):
+    if llm_service is None:
+        llm_service = LLMService()
+
     (
         intake_agent,
         budget_agent,
@@ -210,6 +232,30 @@ def build_purchase_workflow_graph(agents, audit_service):
 
         return route_node
 
+    def summarize_justification(state: PurchaseWorkflowGraphState):
+        context = _context_from_state(state)
+
+        result = llm_service.summarize(
+            context.purchase_request.justification
+        )
+
+        context.llm_summary = result["summary"]
+        context.llm_status = result["status"]
+        context.llm_provider = result["provider"]
+        context.llm_model = result["model"]
+        context.llm_fallback_used = result["fallback_used"]
+        context.llm_validation_status = result["validation_status"]
+
+        return _state_from_context(
+            context,
+            "summarize_justification",
+            (
+                f"LLM status={context.llm_status}; "
+                f"fallback_used={context.llm_fallback_used}; "
+                f"validation={context.llm_validation_status}"
+            ),
+        )
+
     def create_explanation_and_audit(state: PurchaseWorkflowGraphState):
         context = _context_from_state(state)
         request = context.purchase_request
@@ -273,6 +319,7 @@ def build_purchase_workflow_graph(agents, audit_service):
         create_route_node("CLEAN", "clean_procurement_route"),
     )
 
+    graph.add_node("summarize_justification", summarize_justification)
     graph.add_node("explanation_audit", create_explanation_and_audit)
 
     graph.add_edge(START, "initialize_context")
@@ -293,10 +340,12 @@ def build_purchase_workflow_graph(agents, audit_service):
         },
     )
 
-    graph.add_edge("request_info_route", "explanation_audit")
-    graph.add_edge("budget_review_route", "explanation_audit")
-    graph.add_edge("exception_review_route", "explanation_audit")
-    graph.add_edge("clean_procurement_route", "explanation_audit")
+    graph.add_edge("request_info_route", "summarize_justification")
+    graph.add_edge("budget_review_route", "summarize_justification")
+    graph.add_edge("exception_review_route", "summarize_justification")
+    graph.add_edge("clean_procurement_route", "summarize_justification")
+
+    graph.add_edge("summarize_justification", "explanation_audit")
 
     graph.add_edge("explanation_audit", END)
 

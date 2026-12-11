@@ -20,6 +20,13 @@ class WorkflowContext(BaseModel):
     selected_route: str | None = None
     route_condition: str | None = None
 
+    llm_summary: str | None = None
+    llm_status: str = "not_started"
+    llm_provider: str | None = None
+    llm_model: str | None = None
+    llm_fallback_used: bool = False
+    llm_validation_status: str | None = None
+
     explanation: str | None = None
     audit_reference: str | None = None
     audit_record: dict[str, Any] | None = None

@@ -1,4 +1,4 @@
-﻿from uuid import uuid4
+from uuid import uuid4
 
 from backend.app.models.purchase_request import PurchaseRequest
 from backend.app.models.workflow_context import WorkflowContext
@@ -12,6 +12,7 @@ from backend.app.agents.purchase_routing_decision_agent import (
 )
 
 from backend.app.services.audit_service import AuditService
+from backend.app.services.llm_service import LLMService
 from backend.app.graphs.purchase_workflow_graph import (
     build_purchase_workflow_graph,
 )
@@ -29,10 +30,12 @@ class PurchaseWorkflowService:
         ]
 
         self.audit_service = AuditService()
+        self.llm_service = LLMService()
 
         self.graph = build_purchase_workflow_graph(
             self.agents,
             self.audit_service,
+            self.llm_service,
         )
 
     def run(self, purchase_request: PurchaseRequest) -> WorkflowContext:

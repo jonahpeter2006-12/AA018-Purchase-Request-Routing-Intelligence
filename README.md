@@ -1,4 +1,4 @@
-# AA018 - Purchase Request Routing Intelligence
+﻿# AA018 - Purchase Request Routing Intelligence
 
 Explainable procurement routing using five specialized agents and deterministic rules.
 
@@ -167,7 +167,7 @@ For local Vite development, leave `VITE_API_BASE_URL` empty so the Vite developm
 - The application does not authorize, place, or execute purchases.
 - The system provides procurement routing recommendations only.
 - Cloud deployment and successful validation do not constitute production security certification or formal program acceptance.
-- Phase 1 used sequential orchestration. Phase 2.1 migrated the workflow to LangGraph linear orchestration. Phase 2.2 added conditional routing while preserving the existing deterministic business rules. No LLM-based workflow features have been introduced.
+- Phase 1 used sequential orchestration. Phase 2.1 migrated the workflow to LangGraph linear orchestration. Phase 2.2 added conditional routing. Phase 2.3 adds optional LLM-based procurement-justification summarization. The deterministic decision agent remains the sole authority for procurement recommendations and routing.
 
 ## Phase 2.1 - LangGraph Linear Orchestration
 
@@ -213,7 +213,7 @@ Each completed node adds an entry to `node_trace`, including the node name, comp
 - Local FastAPI health and workflow API validation: passed
 - Frontend production build: passed
 
-Phase 2.1 validation was performed locally. The public Render deployment has not been updated as part of this local migration validation.
+Phase 2.1 migration validation was performed locally. The subsequent Phase 2.2 implementation was successfully deployed to Render; see the Phase 2.2 cloud validation section below.
 
 ## Phase 2.2 - LangGraph Conditional Routing
 
@@ -261,7 +261,23 @@ The frontend displays the four conditional route branches, the selected route, i
 - Conditional route scenarios: covered by graph tests.
 - Audit route metadata and node trace: covered by graph tests and workflow inspection.
 
-Phase 2.2 validation is local. The public Render deployment has not yet been updated with these Phase 2.2 changes.
+Phase 2.2 was successfully deployed to the public Render services.
+
+### Phase 2.2 cloud deployment validation
+
+- Frontend: https://aa018-purchase-routing-frontend.onrender.com
+- Backend: https://aa018-purchase-routing-api.onrender.com
+- API documentation: https://aa018-purchase-routing-api.onrender.com/docs
+- Backend health endpoint: healthy.
+- Backend root phase label: Phase 2.2 - LangGraph Conditional Routing.
+- Frontend HTTP response: 200.
+- Frontend phase label and API connection: verified.
+- Live API routing scenarios: 5/5 passed.
+- Selected route and routing condition: verified for all five scenarios.
+- Audit route metadata and complete node trace: verified.
+- Deployed commit: `be5dbb143957b76d62d0d4c86ada94907ad55715`.
+
+The Render deployment was validated against the Phase 2.2 conditional-routing implementation.
 
 ### Phase 2.2 scope boundaries
 
@@ -272,3 +288,75 @@ Phase 2.2 validation is local. The public Render deployment has not yet been upd
 - No LLM, RAG, vector database, or MCP functionality is introduced.
 - No external ERP or supplier integration is introduced.
 - The application continues to recommend procurement routes; it does not authorize or execute purchases.
+
+## Phase 2.3 - Controlled LLM Justification Summarization
+
+Phase 2.3 introduces an optional LLM capability that summarizes the
+requester's procurement justification. It does not replace or influence
+the deterministic procurement decision.
+
+### LLM responsibility and boundaries
+
+- The requester can provide an optional justification of up to 1,000 characters.
+- A dedicated LangGraph `summarize_justification` node processes the text.
+- The LLM is instructed to return a concise JSON summary.
+- The response is validated for JSON structure, required key, string type,
+  non-empty content, and a maximum length of 500 characters.
+- If the provider is unavailable, times out, or returns invalid output,
+  the workflow uses a deterministic text-normalization fallback.
+- If no justification is supplied, summarization is skipped.
+- The LLM cannot select a procurement recommendation, conditional route,
+  approval level, or authorize a purchase.
+
+### Workflow execution
+
+The existing five agents and conditional routing remain in place.
+Each conditional route now proceeds through:
+
+`summarize_justification` -> `explanation_audit`
+
+The actual graph node is named `summarize_justification`.
+The node trace records its execution before the explanation and audit node.
+
+### LLM metadata and auditability
+
+The workflow response and audit record include:
+
+- `llm_summary`
+- `llm_status`
+- `llm_provider`
+- `llm_model`
+- `llm_fallback_used`
+- `llm_validation_status`
+
+The audit record also retains the graph node trace. Raw provider credentials
+are not included in the workflow response or audit metadata.
+
+### Phase 2.3 local validation
+
+- Backend automated tests: 20 passed.
+- Frontend TypeScript and production build: passed.
+- Workflow API test: HTTP 200.
+- Deterministic recommendation: `PREFERRED_SUPPLIER`.
+- Selected conditional route: `CLEAN`.
+- Safe fallback summary: passed.
+- LLM metadata in audit record: passed.
+- Summarization node appears before `explanation_audit`: passed.
+- No external LLM API call was made during these checks.
+
+The local verification exercised the fallback path. Successful live
+provider summarization has not yet been verified.
+
+### Phase 2.3 deployment status
+
+Phase 2.3 has been validated locally. The existing public Render deployment
+has not yet been updated or verified against the Phase 2.3 implementation.
+
+### Phase 2.3 scope boundaries
+
+- The five existing procurement agents are retained.
+- The deterministic decision rules and conditional route selection remain authoritative.
+- LLM functionality is limited to optional justification summarization.
+- Provider failures do not stop procurement routing.
+- No LLM-based procurement decisions, approvals, or purchase execution are introduced.
+- No RAG, vector database, or external ERP integration is introduced.

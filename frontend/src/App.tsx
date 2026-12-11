@@ -17,6 +17,12 @@ type WorkflowResult = {
   selected_route?: string | null;
   route_condition?: string | null;
   node_trace?: Array<Record<string, unknown>>;
+  llm_summary?: string | null;
+  llm_status?: string;
+  llm_provider?: string | null;
+  llm_model?: string | null;
+  llm_fallback_used?: boolean;
+  llm_validation_status?: string | null;
   errors: string[];
 };
 
@@ -32,6 +38,7 @@ const initialForm = {
   preferred_supplier: false,
   urgency: "NORMAL",
   exception_reason: "",
+  justification: "",
 };
 
 const agentDescriptions: Record<string, string> = {
@@ -120,6 +127,7 @@ function App() {
           category: form.category || null,
           cost_center: form.cost_center.trim() || null,
           exception_reason: form.exception_reason.trim() || null,
+          justification: form.justification.trim() || null,
         }),
       });
 
@@ -240,7 +248,7 @@ function App() {
             <strong className={health === "Connected" ? "healthy-text" : "offline-text"}>
               {health}
             </strong>
-            <span className="stat-foot">FastAPI service · Port 8000</span>
+            <span className="stat-foot">FastAPI service · Port 8011</span>
           </div>
         </section>
 
@@ -321,6 +329,15 @@ function App() {
                 placeholder="Describe any special procurement exception..."
                 value={form.exception_reason}
                 onChange={(e) => updateField("exception_reason", e.target.value)} />
+            </label>
+
+            <label className="full-field">
+              Procurement justification <span className="optional">OPTIONAL</span>
+              <textarea maxLength={1000} rows={4}
+                placeholder="Explain why this purchase is needed. The AI will summarize this text only; it will not make the routing decision."
+                value={form.justification}
+                onChange={(e) => updateField("justification", e.target.value)} />
+              <small>{form.justification.length}/1000 characters</small>
             </label>
 
             <div className="form-footer">
@@ -555,6 +572,19 @@ function App() {
                 <strong>Decision explanation</strong>
                 <p>{result.explanation}</p>
               </div>
+
+              <div className="explanation-box">
+                <strong>AI justification summary</strong>
+                <p>{result.llm_summary || "No justification summary was generated."}</p>
+                <p>
+                  LLM status: <strong>{(result.llm_status || "not returned").replaceAll("_", " ")}</strong>
+                  {result.llm_fallback_used && " ? deterministic fallback used"}
+                </p>
+                {result.llm_validation_status && (
+                  <p>Output validation: {result.llm_validation_status.replaceAll("_", " ")}</p>
+                )}
+              </div>
+
               {result.errors?.length > 0 && (
                 <div className="alert error-alert">
                   {result.errors.map((item, index) => <p key={index}>{item}</p>)}
@@ -638,7 +668,7 @@ function App() {
         </section>
 
         <footer className="footer">
-          AA018 Purchase Request Routing Intelligence <span>·</span> Phase 2.2 - LangGraph Conditional Routing
+          AA018 Purchase Request Routing Intelligence <span>·</span> Phase 2.3 - Controlled LLM Summarization
         </footer>
       </main>
     </div>
