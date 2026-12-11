@@ -4,7 +4,6 @@ import os
 import re
 from typing import Any
 
-
 logger = logging.getLogger(__name__)
 
 
@@ -14,7 +13,7 @@ class LLMService:
     def __init__(self, client: Any = None):
         self.client = client
         self.provider = os.getenv("LLM_PROVIDER", "openai").strip().lower()
-        self.model = os.getenv("LLM_MODEL", "gpt-6.2-sol").strip()
+        self.model = os.getenv("LLM_MODEL", "gemini-3.8-flash").strip()
         self.timeout = float(os.getenv("LLM_TIMEOUT", "15"))
 
     @staticmethod
@@ -87,32 +86,72 @@ class LLMService:
                 "validation_status": validation_status,
             }
 
-        if self.provider != "openai":
-            return use_fallback("not_run")
-
-        api_key = (os.getenv("LLM_API_KEY") or "").strip()
-        if not api_key and self.client is None:
-            logger.warning("LLM diagnostic: API key is missing or empty.")
-            return use_fallback("not_run")
-
         try:
-            client = self.client
+            if self.provider == "gemini":
+                api_key = (os.getenv("GEMINI_API_KEY") or "").strip()
+                if not api_key and self.client is None:
+                    logger.warning("LLM diagnostic: Gemini API key is missing or empty.")
+                    return use_fallback("not_run")
 
-            if client is None:
-                from openai import OpenAI
+                if self.client is None:
+                    from google import genai
+                    from google.genai import types
 
-                client = OpenAI(
-                    api_key=api_key,
-                    timeout=self.timeout,
-                    max_retries=0,
+                    client = genai.Client(
+                        api_key=api_key,
+                        http_options=types.HttpOptions(
+                            timeout=int(self.timeout * 1000)
+                        ),
+                    )
+                else:
+                    client = self.client
+                    from google.genai import types
+
+                response = client.models.generate_content(
+                    model=self.model,
+                    contents=self.build_prompt(justification),
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_json_schema={
+                            "type": "OBJECT",
+                            "properties": {
+                                "summary": {"type": "STRING"}
+                            },
+                            "required": ["summary"],
+                        },
+                        temperature=0,
+                        max_output_tokens=150,
+                    ),
                 )
+                raw_output = response.text
 
-            response = client.responses.create(
-                model=self.model,
-                input=self.build_prompt(justification),
-            )
+            elif self.provider == "openai":
+                api_key = (os.getenv("LLM_API_KEY") or "").strip()
+                if not api_key and self.client is None:
+                    logger.warning("LLM diagnostic: OpenAI API key is missing or empty.")
+                    return use_fallback("not_run")
 
-            raw_output = response.output_text
+                if self.client is None:
+                    from openai import OpenAI
+
+                    client = OpenAI(
+                        api_key=api_key,
+                        timeout=self.timeout,
+                        max_retries=0,
+                    )
+                else:
+                    client = self.client
+
+                response = client.responses.create(
+                    model=self.model,
+                    input=self.build_prompt(justification),
+                )
+                raw_output = response.output_text
+
+            else:
+                logger.warning("LLM diagnostic: unsupported provider=%s", self.provider)
+                return use_fallback("not_run")
+
             summary = self.validate_output(raw_output)
 
             return {
@@ -125,14 +164,21 @@ class LLMService:
             }
 
         except (json.JSONDecodeError, ValueError, TypeError) as exc:
-            logger.warning("LLM diagnostic: response validation failed (%s).", type(exc).__name__)
+            logger.warning(
+                "LLM diagnostic: response validation failed (%s).",
+                type(exc).__name__,
+            )
             return use_fallback("failed")
 
         except Exception as exc:
-            status_code = getattr(exc, "status_code", None)
+            status_code = getattr(
+                exc, "status_code", getattr(exc, "code", None)
+            )
             request_id = getattr(exc, "request_id", None)
             logger.error(
-                "LLM diagnostic: provider request failed; type=%s status_code=%s request_id=%s",
+                "LLM diagnostic: provider request failed; provider=%s "
+                "type=%s status_code=%s request_id=%s",
+                self.provider,
                 type(exc).__name__,
                 status_code,
                 request_id,
