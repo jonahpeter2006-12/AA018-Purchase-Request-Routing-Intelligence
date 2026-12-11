@@ -1,7 +1,11 @@
 ﻿import json
+import logging
 import os
 import re
 from typing import Any
+
+
+logger = logging.getLogger(__name__)
 
 
 class LLMService:
@@ -86,8 +90,9 @@ class LLMService:
         if self.provider != "openai":
             return use_fallback("not_run")
 
-        api_key = os.getenv("LLM_API_KEY")
+        api_key = (os.getenv("LLM_API_KEY") or "").strip()
         if not api_key and self.client is None:
+            logger.warning("LLM diagnostic: API key is missing or empty.")
             return use_fallback("not_run")
 
         try:
@@ -119,9 +124,17 @@ class LLMService:
                 "validation_status": "passed",
             }
 
-        except (json.JSONDecodeError, ValueError, TypeError):
+        except (json.JSONDecodeError, ValueError, TypeError) as exc:
+            logger.warning("LLM diagnostic: response validation failed (%s).", type(exc).__name__)
             return use_fallback("failed")
 
-        except Exception:
-            # Provider errors and timeouts must not stop procurement routing.
+        except Exception as exc:
+            status_code = getattr(exc, "status_code", None)
+            request_id = getattr(exc, "request_id", None)
+            logger.error(
+                "LLM diagnostic: provider request failed; type=%s status_code=%s request_id=%s",
+                type(exc).__name__,
+                status_code,
+                request_id,
+            )
             return use_fallback("not_run")
