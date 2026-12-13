@@ -132,25 +132,18 @@ Frontend (run inside the frontend directory):
 
 For local Vite development, leave `VITE_API_BASE_URL` empty so the Vite development proxy is used. For a hosted frontend, set it to the public backend API URL.
 
-## Validation
+## Current Validation — Phase 3.1
 
-- Backend automated tests: 7 passed
-- API routing scenarios: 5/5 passed
-- API audit retrieval scenarios: 5/5 passed
-- Frontend production build: passed
-- npm audit: 0 vulnerabilities
-- Docker Compose configuration: valid
-- Backend and frontend Docker images: built successfully
-- Both Docker containers: healthy
-- Frontend through Nginx: passed
-- Five-agent Docker workflow: passed
-- Docker audit retrieval: passed
-- Public cloud frontend: loaded successfully
-- Public backend health endpoint: healthy
-- Hosted frontend-to-backend connection: passed
-- Public cloud five-agent workflow: passed
-- Public cloud audit retrieval: passed
+- Backend automated tests: 37 passed.
+- Frontend lint: passed with zero warnings and zero errors.
+- TypeScript/Vite production build: passed.
+- Deterministic recommendation outcomes covered by backend tests: `REQUEST_INFO`, `BUDGET_REVIEW`, `PREFERRED_SUPPLIER`, `EXCEPTION_REVIEW`, and `STANDARD_PROCUREMENT`.
+- Live Render frontend: HTTP 200; deployed JavaScript bundle contains the Phase 3.1 workspace labels.
+- Live Render backend health: healthy (`AA018`, version `0.1.0`).
 
+The live checks above confirm that the public frontend is serving the Phase 3.1 workspace labels and that the backend health endpoint responds successfully. They do not represent a new end-to-end cloud purchase-routing test.
+
+Historical Docker and earlier cloud validation evidence is retained in the sections below.
 ## Docker workflow evidence
 
 - Workflow ID: `WF-C5A0A48D`
@@ -378,3 +371,45 @@ The Phase 2.3 backend is deployed on Render and live Gemini provider summarizati
 - Provider failures do not stop procurement routing.
 - No LLM-based procurement decisions, approvals, or purchase execution are introduced.
 - No RAG, vector database, or external ERP integration is introduced.
+
+## Phase 3.1 — Productized Procurement Workspace
+
+Phase 3.1 presents the existing procurement-routing workflow as a business-facing workspace while preserving the Phase 2.3 workflow engine and its deterministic decision authority.
+
+### Business workspaces
+
+1. **New Request / Overview** — enter a purchase request and review the workflow outcome.
+2. **Routing Decision** — view the authoritative recommendation, policy reasoning, supporting evidence, and next action.
+3. **Cases & Audit Lookup** — review browser-local case history and retrieve backend audit records using an audit reference.
+4. **Advanced Explainability** — inspect the five-agent workflow, LangGraph execution trace, conditional routing, LLM diagnostics, and audit details.
+
+### Decision and orchestration boundaries
+
+The five deterministic recommendation outcomes remain:
+
+| Condition | Recommendation |
+|---|---|
+| Required request information is missing | `REQUEST_INFO` |
+| Budget is unavailable or the amount exceeds INR 50,000 | `BUDGET_REVIEW` |
+| A preferred supplier is available and no exception exists | `PREFERRED_SUPPLIER` |
+| An exception reason is present | `EXCEPTION_REVIEW` |
+| No preceding condition applies | `STANDARD_PROCUREMENT` |
+
+The deterministic procurement decision and LangGraph conditional route remain authoritative. Optional Gemini functionality is limited to informational procurement-justification summarization; it does not select recommendations, approve requests, or execute purchases.
+
+### Storage and scope limitations
+
+- Case history is stored in browser `localStorage` and is capped at 12 cases.
+- Backend audit records are stored in memory and are lost when the backend restarts or is redeployed.
+- Local review statuses are workspace notes, not backend approvals or procurement authorization.
+- No live ERP integration, purchase authorization, or purchase execution is provided.
+
+### Phase 3.1 verification
+
+- Backend automated tests: 37 passed.
+- Frontend lint: zero warnings and zero errors.
+- TypeScript/Vite production build: passed.
+- Live Render frontend: HTTP 200; the served bundle contains the four Phase 3.1 workspace labels.
+- Live Render backend health endpoint: healthy, case ID `AA018`, version `0.1.0`.
+
+The public frontend and backend health checks confirm the deployed services are responding. A new end-to-end cloud routing transaction was not performed as part of this verification.

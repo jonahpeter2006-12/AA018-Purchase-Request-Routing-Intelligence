@@ -192,7 +192,7 @@ The following screenshots are included in the `evidence` folder:
 
 
 
-Phase 3.1 frontend changes and evidence are prepared for review.
+Phase 3.1 implementation and evidence have been committed and pushed to the repository. This document records the final repository-alignment status.
 
 
 
@@ -204,4 +204,20 @@ Phase 3.1 frontend changes and evidence are prepared for review.
 
 
 
-\*\*Git status:\*\* Phase 3.1 changes and evidence remain uncommitted. No commit, push, deployment, or Repomix regeneration is included in this submission preparation.
+\*\*Git status:\*\* The Phase 3.1 implementation is committed and pushed. Implementation commit: d15952d37db0acbadfbc3ffb64efcc5818c731b9. The final documentation and repository snapshot alignment will be included in the subsequent repository revision.
+
+### 8. Deterministic Recommendation Outcomes
+
+The backend tests cover all five authoritative recommendation outcomes:
+
+- `REQUEST_INFO` — required request information is missing.
+- `BUDGET_REVIEW` — budget is unavailable or the amount exceeds INR 50,000.
+- `PREFERRED_SUPPLIER` — a preferred supplier is available and no exception exists.
+- `EXCEPTION_REVIEW` — an exception reason is present.
+- `STANDARD_PROCUREMENT` — none of the preceding conditions applies.
+
+### 9. Public Deployment Verification
+
+On 13 December 2026, the public Render frontend returned HTTP 200 and its served JavaScript bundle contained the Phase 3.1 workspace labels: Procurement Workspace, Routing Decision, Cases & Audit, and Advanced Explainability. The public backend health endpoint returned `healthy`, case ID `AA018`, version `0.1.0`.
+
+These checks verify frontend asset availability and backend health. They do not claim a new end-to-end cloud routing transaction.
