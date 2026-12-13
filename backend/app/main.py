@@ -11,7 +11,10 @@ from backend.app.services.purchase_workflow_service import PurchaseWorkflowServi
 
 app = FastAPI(
     title="AA018 - Purchase Request Routing Intelligence",
-    description="Deterministic agentic AI MVP for procurement request routing.",
+    description=(
+        "Deterministic LangGraph procurement routing with bounded LLM "
+        "justification summarization."
+    ),
     version="0.1.0",
 )
 
@@ -46,7 +49,7 @@ def root():
         "application": "Purchase Request Routing Intelligence",
         "case_id": "AA018",
         "status": "running",
-        "phase": "Phase 2.2 - LangGraph Conditional Routing",
+        "phase": "Phase 2.3 - Controlled LLM Summarization",
     }
 
 

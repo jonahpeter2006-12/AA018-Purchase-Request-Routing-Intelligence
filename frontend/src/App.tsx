@@ -53,6 +53,99 @@ function pretty(value: unknown) {
   return JSON.stringify(value, null, 2);
 }
 
+function formatLabel(value: unknown, fallback = "Not reported") {
+  if (typeof value !== "string" || !value.trim()) return fallback;
+  return value.replaceAll("_", " ");
+}
+
+function LlmSummaryPanel({
+  summary,
+  status,
+  provider,
+  model,
+  fallbackUsed,
+  validationStatus,
+}: {
+  summary?: unknown;
+  status?: unknown;
+  provider?: unknown;
+  model?: unknown;
+  fallbackUsed?: unknown;
+  validationStatus?: unknown;
+}) {
+  const summaryText =
+    typeof summary === "string" && summary.trim() ? summary : null;
+  const statusText =
+    typeof status === "string" && status.trim() ? status : null;
+  const providerText =
+    typeof provider === "string" && provider.trim() ? provider : null;
+  const modelText = typeof model === "string" && model.trim() ? model : null;
+  const validationText =
+    typeof validationStatus === "string" && validationStatus.trim()
+      ? validationStatus
+      : null;
+
+  const fallbackLabel =
+    fallbackUsed === true
+      ? "Yes (deterministic fallback)"
+      : fallbackUsed === false
+        ? "No"
+        : "Not reported";
+
+  return (
+    <aside
+      className="llm-summary-card"
+      aria-label="Informational AI justification summary"
+    >
+      <div className="llm-summary-header">
+        <div>
+          <div className="eyebrow">INFORMATIONAL JUSTIFICATION SUMMARY</div>
+          <h3>Requester justification summary</h3>
+        </div>
+        <span className="informational-tag">
+          INFORMATIONAL ONLY — NOT USED FOR ROUTING
+        </span>
+      </div>
+      <p className="llm-summary-disclaimer">
+        Summarizes the requester&apos;s optional justification text only. It is
+        not procurement evidence and does not influence deterministic routing,
+        recommendations, or approvals.
+      </p>
+      {summaryText ? (
+        <p className="llm-summary-text">{summaryText}</p>
+      ) : (
+        <p className="llm-summary-empty">
+          {statusText === "skipped"
+            ? "No procurement justification was provided; LLM summarization was skipped."
+            : "No justification summary was generated."}
+        </p>
+      )}
+      <div className="llm-meta-grid">
+        <div>
+          <span>LLM STATUS</span>
+          <strong>{formatLabel(statusText, "Not returned")}</strong>
+        </div>
+        <div>
+          <span>PROVIDER</span>
+          <strong>{providerText || "Not reported"}</strong>
+        </div>
+        <div>
+          <span>MODEL</span>
+          <strong>{modelText || "Not reported"}</strong>
+        </div>
+        <div>
+          <span>VALIDATION</span>
+          <strong>{formatLabel(validationText, "Not reported")}</strong>
+        </div>
+        <div>
+          <span>FALLBACK USED</span>
+          <strong>{fallbackLabel}</strong>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
 function NodeTrace({ trace }: { trace: unknown }) {
   const entries = Array.isArray(trace) ? trace : [];
 
@@ -177,6 +270,15 @@ function App() {
   }
 
   const recommendation = result?.final_recommendation?.recommendation;
+  const auditedRecommendation =
+    auditResult &&
+    typeof auditResult.final_recommendation === "object" &&
+    auditResult.final_recommendation !== null
+      ? (auditResult.final_recommendation as Record<string, unknown>)
+      : null;
+  const auditedRules = Array.isArray(auditResult?.triggered_rules)
+    ? auditResult.triggered_rules
+    : [];
 
   return (
     <div className="app-shell">
@@ -203,7 +305,7 @@ function App() {
               <span>{health === "Connected" ? "API operational" : health}</span>
             </div>
           </div>
-          <span className="sidebar-version">AA018 · MVP v0.1.0</span>
+          <span className="sidebar-version">AA018 · Phase 2.3</span>
         </div>
       </aside>
 
@@ -222,7 +324,7 @@ function App() {
           <div>
             <div className="eyebrow">PURCHASE OPERATIONS</div>
             <h1>Purchase Request Routing</h1>
-            <p>Intelligent, explainable procurement decisions powered by specialized agents.</p>
+            <p>Deterministic LangGraph procurement routing with bounded justification summarization.</p>
           </div>
           <a href="#new-request" className="primary-button">＋ New request</a>
         </section>
@@ -230,8 +332,8 @@ function App() {
         <section className="stats-grid">
           <div className="stat-card">
             <span className="stat-label">WORKFLOW ENGINE</span>
-            <strong>5 Agents</strong>
-            <span className="stat-foot">Specialized processing agents</span>
+            <strong>LangGraph</strong>
+            <span className="stat-foot">5 agents · Conditional routing</span>
           </div>
           <div className="stat-card">
             <span className="stat-label">BUDGET THRESHOLD</span>
@@ -245,10 +347,8 @@ function App() {
           </div>
           <div className="stat-card">
             <span className="stat-label">BACKEND API</span>
-            <strong className={health === "Connected" ? "healthy-text" : "offline-text"}>
-              {health}
-            </strong>
-            <span className="stat-foot">FastAPI service · Port 8011</span>
+            <strong>FastAPI</strong>
+            <span className="stat-foot">Health &amp; routing API</span>
           </div>
         </section>
 
@@ -356,7 +456,7 @@ function App() {
             <div>
               <div className="eyebrow">HOW THE SYSTEM WORKS</div>
               <h2>Five-agent procurement workflow</h2>
-              <p>Five specialized agents process the request. LangGraph then selects one conditional route based on the final recommendation. All routes converge on explanation and audit.</p>
+              <p>Five specialized agents process the request. LangGraph selects one conditional route based on the deterministic recommendation, runs bounded justification summarization after routing, and converges on explanation and audit.</p>
             </div>
             <span className="step-tag">DETERMINISTIC</span>
           </div>
@@ -424,9 +524,9 @@ function App() {
           <div className="workflow-connector">↓</div>
 
           <div className="workflow-output">
-            <span className="workflow-node-label">EXPLANATION AND AUDIT</span>
-            <strong>Converged explanation and audit node</strong>
-            <p>Every conditional route converges on explanation_audit. The audit record includes the selected route, route condition, ordered LangGraph node trace, agent outputs, triggered rules, recommendation, errors and fallback information.</p>
+            <span className="workflow-node-label">SUMMARIZATION, EXPLANATION AND AUDIT</span>
+            <strong>Post-routing summarization and converged audit node</strong>
+            <p>Every conditional route proceeds to <code>summarize_justification</code> (optional, bounded LLM summary of the requester&apos;s justification with deterministic fallback) and converges on <code>explanation_audit</code>. The audit record preserves the authoritative recommendation, selected route, route condition, ordered LangGraph node trace, agent outputs, triggered rules, errors, and fallback information alongside informational LLM metadata.</p>
           </div>
 
           <div className="conditional-routing">
@@ -457,7 +557,7 @@ function App() {
             <p className="workflow-note">The routing decision agent remains the business-policy authority. Conditional route nodes record the selected path; they do not authorize or execute purchases.</p>
           </div>
 
-          <div className="workflow-connector">?</div>
+          <div className="workflow-connector">↓</div>
 
           <div className="context-explainer">
             <div className="eyebrow">SHARED WORKFLOW CONTEXT</div>
@@ -475,6 +575,12 @@ function App() {
               <span>audit_reference</span>
               <span>selected_route</span>
               <span>route_condition</span>
+              <span>llm_summary</span>
+              <span>llm_status</span>
+              <span>llm_provider</span>
+              <span>llm_model</span>
+              <span>llm_fallback_used</span>
+              <span>llm_validation_status</span>
               <span>node_trace</span>
               <span>errors</span>
             </div>
@@ -552,10 +658,10 @@ function App() {
             </section>
 
             <section className="content-card recommendation-card">
-              <div className="eyebrow">FINAL ROUTING DECISION</div>
+              <div className="eyebrow">AUTHORITATIVE PROCUREMENT DECISION</div>
               <div className="recommendation-title">
                 <h2>{recommendation?.replaceAll("_", " ") || "Decision pending"}</h2>
-                <span className="decision-tag">DETERMINISTIC</span>
+                <span className="decision-tag">DETERMINISTIC · AUTHORITATIVE</span>
               </div>
               <p className="reason-text">{result.final_recommendation?.reason}</p>
               <div className="route-summary">
@@ -569,20 +675,11 @@ function App() {
                 </div>
               </div>
               <div className="explanation-box">
-                <strong>Decision explanation</strong>
+                <div className="explanation-header">
+                  <strong>Authoritative decision explanation</strong>
+                  <span className="decision-tag">DETERMINISTIC EVIDENCE</span>
+                </div>
                 <p>{result.explanation}</p>
-              </div>
-
-              <div className="explanation-box">
-                <strong>AI justification summary</strong>
-                <p>{result.llm_summary || "No justification summary was generated."}</p>
-                <p>
-                  LLM status: <strong>{(result.llm_status || "not returned").replaceAll("_", " ")}</strong>
-                  {result.llm_fallback_used && " ? deterministic fallback used"}
-                </p>
-                {result.llm_validation_status && (
-                  <p>Output validation: {result.llm_validation_status.replaceAll("_", " ")}</p>
-                )}
               </div>
 
               {result.errors?.length > 0 && (
@@ -591,9 +688,9 @@ function App() {
                 </div>
               )}
               <div className="decision-evidence">
-                <div className="eyebrow">DECISION EVIDENCE</div>
+                <div className="eyebrow">AUTHORITATIVE PROCUREMENT EVIDENCE</div>
                 <h3>Triggered audit rules</h3>
-                <p>Rules recorded by the backend audit service for this workflow.</p>
+                <p>Deterministic rules and agent evidence recorded by the backend audit service. Optional LLM metadata in the raw JSON is informational only.</p>
                 {Array.isArray(result.audit_record?.triggered_rules) &&
                  result.audit_record.triggered_rules.length > 0 ? (
                   <ul>
@@ -617,6 +714,17 @@ function App() {
                   }}>Copy reference</button>
               </div>
             </section>
+
+            <section className="content-card llm-summary-section">
+              <LlmSummaryPanel
+                summary={result.llm_summary}
+                status={result.llm_status}
+                provider={result.llm_provider}
+                model={result.llm_model}
+                fallbackUsed={result.llm_fallback_used}
+                validationStatus={result.llm_validation_status}
+              />
+            </section>
           </>
         )}
 
@@ -638,7 +746,28 @@ function App() {
           {auditError && <div className="alert error-alert">{auditError}</div>}
           {auditResult && (
             <div className="audit-trace-result">
+              <div className="llm-summary-header">
+                <div>
+                  <div className="eyebrow">AUTHORITATIVE AUDIT EVIDENCE</div>
+                  <h3>Deterministic routing &amp; triggered rules</h3>
+                </div>
+                <span className="decision-tag">DETERMINISTIC · AUTHORITATIVE</span>
+              </div>
               <div className="route-summary">
+                <div>
+                  <span>AUTHORITATIVE RECOMMENDATION</span>
+                  <strong>
+                    {formatLabel(auditedRecommendation?.recommendation, "Not returned")}
+                  </strong>
+                </div>
+                <div>
+                  <span>TRIGGERED RULES</span>
+                  <strong>
+                    {auditedRules.length > 0
+                      ? auditedRules.map((rule) => formatLabel(rule)).join(", ")
+                      : "None recorded"}
+                  </strong>
+                </div>
                 <div>
                   <span>SELECTED LANGGRAPH ROUTE</span>
                   <strong>{String(auditResult.selected_route ?? "Not returned")}</strong>
@@ -653,6 +782,14 @@ function App() {
                 <h3>Audited node execution order</h3>
                 <NodeTrace trace={auditResult.node_trace} />
               </div>
+              <LlmSummaryPanel
+                summary={auditResult.llm_summary}
+                status={auditResult.llm_status}
+                provider={auditResult.llm_provider}
+                model={auditResult.llm_model}
+                fallbackUsed={auditResult.llm_fallback_used}
+                validationStatus={auditResult.llm_validation_status}
+              />
               <details>
                 <summary>Inspect complete retrieved audit record</summary>
                 <pre className="json-output">{pretty(auditResult)}</pre>

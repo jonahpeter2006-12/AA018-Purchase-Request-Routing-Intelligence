@@ -377,3 +377,128 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.6 Consolas, m
     flex-wrap: wrap;
   }
 }
+
+/* Phase 2.3: distinct informational AI justification summary vs authoritative evidence */
+.explanation-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.llm-summary-section {
+  border-top: 3px dashed #94a3b8;
+  background: #f8fafc;
+}
+
+.llm-summary-card {
+  margin-top: 20px;
+  padding: 18px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.llm-summary-section .llm-summary-card {
+  margin-top: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.llm-summary-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.llm-summary-header h3 {
+  margin: 4px 0 0;
+  font: 700 15px Manrope;
+  color: #33435a;
+}
+
+.informational-tag {
+  border-radius: 5px;
+  padding: 7px 10px;
+  background: #eef2f6;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  white-space: nowrap;
+}
+
+.llm-summary-disclaimer {
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.6;
+  margin: 10px 0 12px;
+}
+
+.llm-summary-text {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  padding: 12px 14px;
+  color: #1e293b;
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 0 0 14px;
+}
+
+.llm-summary-empty {
+  background: #fff;
+  border: 1px dashed #dbe3ee;
+  border-radius: 7px;
+  padding: 12px 14px;
+  color: #64748b;
+  font-size: 11px;
+  font-style: italic;
+  margin: 0 0 14px;
+}
+
+.llm-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+}
+
+.llm-meta-grid > div {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  padding: 10px 12px;
+  min-width: 0;
+}
+
+.llm-meta-grid span {
+  display: block;
+  color: #64748b;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+}
+
+.llm-meta-grid strong {
+  display: block;
+  margin-top: 4px;
+  color: #334155;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 700px) {
+  .informational-tag {
+    white-space: normal;
+  }
+
+  .llm-meta-grid {
+    grid-template-columns: 1fr;
+  }
+}

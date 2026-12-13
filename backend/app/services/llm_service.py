@@ -1,4 +1,4 @@
-﻿import json
+import json
 import logging
 import os
 import re
@@ -12,9 +12,9 @@ class LLMService:
 
     def __init__(self, client: Any = None):
         self.client = client
-        self.provider = os.getenv("LLM_PROVIDER", "openai").strip().lower()
-        self.model = os.getenv("LLM_MODEL", "gemini-3.8-flash").strip()
-        self.timeout = float(os.getenv("LLM_TIMEOUT", "15"))
+        self.provider = (os.getenv("LLM_PROVIDER") or "").strip().lower() or "gemini"
+        self.model = (os.getenv("LLM_MODEL") or "").strip() or "gemini-3.5-flash-lite"
+        self.timeout = float((os.getenv("LLM_TIMEOUT") or "").strip() or "15")
 
     @staticmethod
     def build_prompt(justification: str) -> str:
