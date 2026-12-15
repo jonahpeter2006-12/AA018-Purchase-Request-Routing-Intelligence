@@ -1,24 +1,33 @@
-# AA018 - Purchase Request Routing Intelligence
+# AA018 — Purchase Request Routing Intelligence
 
-Explainable procurement routing using five specialized agents and deterministic rules.
+An explainable, agentic AI procurement-routing application that evaluates purchase requests, recommends the appropriate review path, and records an auditable workflow trace.
 
-## Project overview
+**Live application:** https://aa018-purchase-routing-frontend.onrender.com
+**Backend health:** https://aa018-purchase-routing-api.onrender.com/health
+**Repository:** https://github.com/jonahpeter2006-12/AA018-Purchase-Request-Routing-Intelligence
 
-A deterministic agentic AI MVP that recommends procurement routes and review levels.
+## Business problem
 
-Business Input -> Run-scoped Shared Workflow Context -> Five Agents -> Deterministic Decision -> Explanation -> Audit
+Purchase requests often arrive with incomplete information, budget constraints, supplier preferences, or exception conditions. Manually identifying the appropriate next step can create inconsistent reviews and limited visibility into why a request was routed.
 
-The system recommends routes; it does not authorize or execute purchases.
+AA018 demonstrates an explainable workflow that evaluates these conditions and recommends a procurement route.
 
-## Technology
+## Product solution
 
-- React, TypeScript, Vite
-- Python 3.11, FastAPI, Pydantic
-- Docker and Docker Compose
-- Nginx reverse proxy
-- Render cloud hosting
+The application provides four workspaces:
 
-## Five agents
+- **New Purchase Request:** submit a request or load a sample scenario.
+- **Routing Decision:** inspect the recommendation, policy reasoning, triggered rules, and next action.
+- **Cases & Audit Lookup:** revisit browser-local cases and retrieve workflow audit records.
+- **Advanced Explainability:** inspect agent outputs, LangGraph execution order, route selection, shared context, and LLM diagnostics.
+
+The system recommends a route. It does not approve, authorize, place, or execute purchases.
+
+## How it works
+
+Business input → shared workflow context → five specialized agents → deterministic decision → conditional route → optional justification summary → explanation and audit.
+
+### Five specialized agents
 
 1. Purchase Intake Agent
 2. Budget Agent
@@ -26,390 +35,191 @@ The system recommends routes; it does not authorize or execute purchases.
 4. Exception Agent
 5. Purchase Routing Decision Agent
 
-Budget review threshold: INR 50,000.
+The Purchase Routing Decision Agent applies the deterministic business rules. LangGraph records and controls workflow orchestration; it does not replace the decision policy.
 
-## Deterministic decision priority
+### Deterministic decision priority
 
-1. Missing required category, amount, or cost center -> REQUEST_INFO
-2. Budget unavailable or amount above INR 50,000 -> BUDGET_REVIEW
-3. Preferred supplier available and no exception -> PREFERRED_SUPPLIER
-4. Configured exception reason -> EXCEPTION_REVIEW
-5. Otherwise -> STANDARD_PROCUREMENT
+The configured budget threshold is **₹50,000**.
 
-The recommendation is a routing suggestion, not a purchase approval.
+| Priority | Condition | Recommendation |
+|---|---|---|
+| 1 | Category, amount, or cost center is missing | `REQUEST_INFO` |
+| 2 | Budget is unavailable or amount exceeds ₹50,000 | `BUDGET_REVIEW` |
+| 3 | Preferred supplier is available and no exception exists | `PREFERRED_SUPPLIER` |
+| 4 | An exception reason is present | `EXCEPTION_REVIEW` |
+| 5 | No earlier condition applies | `STANDARD_PROCUREMENT` |
 
-## Public cloud deployment
+The priority order matters. For example, a ₹75,000 request is routed to budget review even when a preferred supplier is selected.
 
-The application is deployed using two Render services.
+### LangGraph conditional routing
 
-- Public frontend: https://aa018-purchase-routing-frontend.onrender.com
-- Backend API: https://aa018-purchase-routing-api.onrender.com
-- Backend health: https://aa018-purchase-routing-api.onrender.com/health
+| Condition | Recommendation | Route node |
+|---|---|---|
+| `MISSING_DATA` | `REQUEST_INFO` | `request_info_route` |
+| `BUDGET_FLAG` | `BUDGET_REVIEW` | `budget_review_route` |
+| `EXCEPTION` | `EXCEPTION_REVIEW` | `exception_review_route` |
+| `CLEAN` | `STANDARD_PROCUREMENT` or `PREFERRED_SUPPLIER` | `clean_procurement_route` |
 
-### Render backend service
+All route paths converge on the explanation and audit stage.
 
-- Service name: aa018-purchase-routing-api
-- Runtime: Python 3
-- Python version: 3.11.0
-- Repository branch: master
-- Root directory: repository root
-- Build command: `pip install -r backend/requirements.txt`
-- Start command: `uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT`
+## Controlled LLM contribution
 
-Environment variable:
+The optional Gemini integration summarizes the purchase justification. It is deliberately outside the authoritative procurement decision.
 
-- `CORS_ORIGINS=https://aa018-purchase-routing-frontend.onrender.com`
+- It does not select a recommendation or conditional route.
+- It cannot approve or authorize a purchase.
+- Its output is validated and bounded.
+- Missing credentials, invalid responses, or provider errors use a fallback.
+- Provider, model, status, fallback, and validation metadata are exposed for inspection and audit.
 
-### Render frontend static site
+The deterministic rules remain authoritative whether Gemini succeeds or falls back.
 
-- Service name: aa018-purchase-routing-frontend
-- Repository branch: master
-- Root directory: `frontend`
-- Build command: `npm install && npm run build`
-- Publish directory: `dist`
+## Demonstrated scenarios
 
-Environment variable:
+The following two scenarios were submitted to the public cloud backend on **15 December 2026**, and both audit records were retrieved successfully.
 
-- `VITE_API_BASE_URL=https://aa018-purchase-routing-api.onrender.com`
+| Request | Input | Recommendation | Route |
+|---|---|---|---|
+| `PR-POST32-001` | ₹32,000; preferred supplier; budget available | `PREFERRED_SUPPLIER` | `CLEAN` |
+| `PR-POST32-002` | ₹75,000; preferred supplier; budget available | `BUDGET_REVIEW` | `BUDGET_FLAG` |
 
-The frontend uses this configured backend URL for health checks, workflow submission, and audit retrieval. The backend CORS configuration allows the deployed frontend origin.
+Cloud evidence:
 
-No credentials or API secrets are required in the repository. Deployment configuration is supplied through the hosting service environment settings.
+- `PR-POST32-001` — workflow `WF-6537FE20`, audit `AUDIT-WF-6537FE20`.
+- `PR-POST32-002` — workflow `WF-88C4C41E`, audit `AUDIT-WF-88C4C41E`.
+- Both runs reported Gemini success, validation passed, no fallback, and no workflow errors.
+- Both audit retrieval requests returned the corresponding recommendation and selected route.
 
-### Cloud validation evidence
+The first scenario's generated summary was identical to its submitted justification. The successful provider and validation status are verified; this example should not be interpreted as evidence of a materially improved summary.
 
-A workflow was submitted through the public frontend and its audit was retrieved from the deployed backend.
+Additional built-in scenarios cover standard procurement, exception review, and missing information. The five deterministic outcomes are also covered by backend tests.
 
-- Request ID: `PR-2026-001`
-- Workflow ID: `WF-D711BA3D`
-- Audit reference: `AUDIT-WF-D711BA3D`
-- Final recommendation: `PREFERRED_SUPPLIER`
-- Explanation: Preferred supplier is available and no exception was identified.
-- Triggered rule: `PREFERRED_SUPPLIER_ROUTE`
-- Agent execution: all five agents completed in the defined sequence
-- Errors: none (`[]`)
-- Fallback information: `null`
-- Audit retrieval through the public backend: passed
+See [DEMO_GUIDE.md](DEMO_GUIDE.md) for the reviewer walkthrough.
 
-The frontend displayed API Connected and showed the workflow result, agent outputs, shared workflow context, decision explanation, and audit details.
+## Technical architecture
 
-Note: Render free services may spin down when inactive. The first request after inactivity can take longer while the service starts.
+- **Frontend:** React, TypeScript, Vite
+- **Backend:** Python 3.11, FastAPI, Pydantic
+- **Orchestration:** LangGraph StateGraph
+- **LLM:** Google Gemini through the Google GenAI SDK; optional OpenAI provider support
+- **Deployment and local packaging:** Render, Docker, Docker Compose, Nginx
 
-## Run locally with Docker
+The API exposes:
 
-From the project root:
+- `GET /`
+- `GET /health`
+- `POST /api/purchase-requests/route`
+- `GET /api/audits/{audit_reference}`
 
-- Build: `docker compose build`
-- Start: `docker compose up -d`
-- Status: `docker compose ps`
-- Stop: `docker compose down`
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/DECISION_RULES.md](docs/DECISION_RULES.md).
 
-Local URLs:
+## Run locally
+
+### Docker Compose
+
+From the repository root:
+
+```powershell
+docker compose build
+docker compose up -d
+docker compose ps
+```
+
+Open:
 
 - Frontend: http://localhost:3010/
 - Backend health: http://localhost:8010/health
-- Frontend health: http://localhost:3010/health
 - API documentation: http://localhost:8010/docs
 
-### Docker port mapping
+Stop the services:
 
-| Service | Host port | Container port |
-|---|---:|---:|
-| Frontend / Nginx | 3010 | 80 |
-| Backend / FastAPI | 8010 | 8000 |
+```powershell
+docker compose down
+```
 
-Nginx forwards API and health requests to the backend service inside the Docker Compose network.
+### Local development
 
-## Local development
+Install backend dependencies from the repository root:
 
-Backend:
+```powershell
+python -m pip install -r backend/requirements.txt
+```
 
-`.\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000`
+Start the backend in one terminal:
 
-Frontend (run inside the frontend directory):
+```powershell
+python -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
+```
 
-`npm run dev`
+Start the frontend in another terminal:
 
-For local Vite development, leave `VITE_API_BASE_URL` empty so the Vite development proxy is used. For a hosted frontend, set it to the public backend API URL.
+```powershell
+Set-Location frontend
+npm install
+npm run dev
+```
 
-## Current Validation — Phase 3.1
+For local Vite development, leave `VITE_API_BASE_URL` empty to use the Vite proxy. For hosted deployment, configure it with the backend URL.
 
-- Backend automated tests: 37 passed.
-- Frontend lint: passed with zero warnings and zero errors.
-- TypeScript/Vite production build: passed.
-- Deterministic recommendation outcomes covered by backend tests: `REQUEST_INFO`, `BUDGET_REVIEW`, `PREFERRED_SUPPLIER`, `EXCEPTION_REVIEW`, and `STANDARD_PROCUREMENT`.
-- Live Render frontend: HTTP 200; deployed JavaScript bundle contains the Phase 3.1 workspace labels.
-- Live Render backend health: healthy (`AA018`, version `0.1.0`).
+For Gemini summarization, configure `GEMINI_API_KEY` in the backend environment. See `backend/.env.example` for optional LLM settings. Never commit real credentials.
 
-The live checks above confirm that the public frontend is serving the Phase 3.1 workspace labels and that the backend health endpoint responds successfully. They do not represent a new end-to-end cloud purchase-routing test.
+## Validation evidence
 
-Historical Docker and earlier cloud validation evidence is retained in the sections below.
-## Docker workflow evidence
+Fresh local validation on 15 December 2026:
 
-- Workflow ID: `WF-C5A0A48D`
-- Audit reference: `AUDIT-WF-C5A0A48D`
-- Recommendation: `PREFERRED_SUPPLIER`
-- Triggered rule: `PREFERRED_SUPPLIER_ROUTE`
-- Errors: none
-
-## Limitations
-
-- Routing is deterministic and rule-based.
-- Audit records are stored in memory and are lost when the backend restarts or is redeployed.
-- No live ERP or supplier integration is implemented.
-- The application does not authorize, place, or execute purchases.
-- The system provides procurement routing recommendations only.
-- Cloud deployment and successful validation do not constitute production security certification or formal program acceptance.
-- Phase 1 used sequential orchestration. Phase 2.1 migrated the workflow to LangGraph linear orchestration. Phase 2.2 added conditional routing. Phase 2.3 adds optional LLM-based procurement-justification summarization. The deterministic decision agent remains the sole authority for procurement recommendations and routing.
-
-## Phase 2.1 - LangGraph Linear Orchestration
-
-The existing deterministic purchase-routing workflow now executes through a compiled LangGraph StateGraph. The existing five agents and procurement decision rules are reused without changing their business logic.
-
-### Component mapping
-
-| Existing component | LangGraph implementation |
+| Check | Result |
 |---|---|
-| Run-scoped WorkflowContext | PurchaseWorkflowGraphState |
-| Sequential workflow service | Compiled StateGraph |
-| Purchase Intake Agent | purchase_intake node |
-| Budget Agent | budget node |
-| Supplier Path Agent | supplier_path node |
-| Exception Agent | exception node |
-| Purchase Routing Decision Agent | routing_decision node |
-| Explanation and audit creation | explanation_audit node |
+| Backend automated tests | 37 passed |
+| Frontend lint | 0 warnings, 0 errors |
+| TypeScript check | Passed |
+| Vite production build | Passed |
 
-### Linear execution order
+Live cloud validation on 15 December 2026:
 
-START -> initialize_context -> purchase_intake -> budget -> supplier_path -> exception -> routing_decision -> explanation_audit -> END
+- Public frontend returned HTTP 200.
+- Backend `/health` returned `healthy`, case ID `AA018`, version `0.1.0`.
+- Two purchase-routing requests completed successfully.
+- Both corresponding audit records were retrieved.
+- Both live requests reported Gemini success, validation passed, and no fallback.
 
-Each completed node adds an entry to `node_trace`, including the node name, completion status, workflow ID, and output summary. The trace is included in the workflow API response.
+These checks describe the tests and cloud transactions actually performed; they are not a production security certification.
 
-### Phase 2.1 scope
+## Screenshots
 
-- Existing five agent implementations are reused.
-- Existing deterministic procurement rules are preserved.
-- The graph uses linear edges only; conditional routing has not been introduced.
-- No LLM, RAG, vector database, or MCP features are included.
-- Existing recommendation, explanation, and audit behavior is preserved.
-- The frontend continues to use the existing workflow response fields.
+The following Phase 3.1 workspace screenshots are included as product UI evidence:
 
-### Local validation
+![Desktop dashboard](evidence/phase3-1-01-desktop-dashboard.png)
 
-- LangGraph dependency: `langgraph==1.3.0`
-- Graph compilation and node execution: passed
-- Original backend tests: 7 passed
-- Additional graph tests: 3 passed
-- Combined backend tests: 10 passed
-- Preferred supplier recommendation parity: passed
-- Five-agent audit sequence and audit retrieval: passed
-- Local FastAPI health and workflow API validation: passed
-- Frontend production build: passed
+![Routing decision](evidence/phase3-1-02-routing-decision.png)
 
-Phase 2.1 migration validation was performed locally. The subsequent Phase 2.2 implementation was successfully deployed to Render; see the Phase 2.2 cloud validation section below.
+![Cases and audit](evidence/phase3-1-03-cases-and-audit.png)
 
-## Phase 2.2 - LangGraph Conditional Routing
+![Advanced explainability](evidence/phase3-1-04-advanced-explainability.png)
 
-Phase 2.2 evolves the Phase 2.1 LangGraph workflow by adding meaningful conditional routing after the `routing_decision` node.
+![Mobile dashboard](evidence/phase3-1-05-mobile-dashboard.png)
 
-The five existing agents and the deterministic purchase-routing decision logic remain unchanged. The decision agent remains the sole authority for determining the business recommendation. LangGraph uses that recommendation to select the appropriate workflow route.
+## Technical evolution
 
-### Conditional route mapping
+- **Phase 1:** deterministic procurement-routing workflow.
+- **Phase 2.1:** LangGraph linear orchestration and shared workflow context.
+- **Phase 2.2:** conditional routing based on the deterministic recommendation.
+- **Phase 2.3:** controlled LLM-based justification summarization with validation and fallback.
+- **Phase 3.1:** productized procurement workspace with decision, case/audit, and explainability views.
+- **Post 3.2:** reviewer-focused documentation, demo scenarios, and final validation evidence.
 
-| Route condition | Final recommendation | LangGraph route node |
-|---|---|---|
-| MISSING_DATA | REQUEST_INFO | `request_info_route` |
-| BUDGET_FLAG | BUDGET_REVIEW | `budget_review_route` |
-| EXCEPTION | EXCEPTION_REVIEW | `exception_review_route` |
-| CLEAN | STANDARD_PROCUREMENT or PREFERRED_SUPPLIER | `clean_procurement_route` |
+The evolution adds orchestration, explainability, and a bounded language-model capability without transferring procurement decision authority to an LLM.
 
-All four route nodes converge on `explanation_audit`, which creates the explanation and stores the audit record.
+## Limitations and non-goals
 
-### Workflow execution
-
-START -> initialize_context -> purchase_intake -> budget -> supplier_path -> exception -> routing_decision -> conditional route -> explanation_audit -> END
-
-The selected route does not authorize, approve, place, or execute a purchase. It records the workflow path corresponding to the recommendation already produced by the deterministic decision agent.
-
-### Workflow context and audit trace
-
-The workflow response exposes:
-
-- `selected_route`: selected route identifier.
-- `route_condition`: explanation of the condition that selected the route.
-- `node_trace`: ordered execution trace containing completed graph nodes and their output summaries.
-
-The audit record also stores `selected_route`, `route_condition`, and the complete `node_trace`. The `explanation_audit` node is included in the trace before the audit record is created, so the stored trace includes the final workflow node.
-
-### Frontend changes
-
-The frontend displays the four conditional route branches, the selected route, its condition, and the actual graph node execution trace. Audit lookup also displays the stored route metadata and trace.
-
-### Phase 2.2 local validation
-
-- Backend Python compilation: passed.
-- Backend automated tests: 15 passed.
-- Frontend TypeScript and production build: passed.
-- Git whitespace check: passed.
-- Conditional route scenarios: covered by graph tests.
-- Audit route metadata and node trace: covered by graph tests and workflow inspection.
-
-Phase 2.2 was successfully deployed to the public Render services.
-
-### Phase 2.2 cloud deployment validation
-
-- Frontend: https://aa018-purchase-routing-frontend.onrender.com
-- Backend: https://aa018-purchase-routing-api.onrender.com
-- API documentation: https://aa018-purchase-routing-api.onrender.com/docs
-- Backend health endpoint: healthy.
-- Backend root phase label: Phase 2.2 - LangGraph Conditional Routing.
-- Frontend HTTP response: 200.
-- Frontend phase label and API connection: verified.
-- Live API routing scenarios: 5/5 passed.
-- Selected route and routing condition: verified for all five scenarios.
-- Audit route metadata and complete node trace: verified.
-- Deployed commit: `be5dbb143957b76d62d0d4c86ada94907ad55715`.
-
-The Render deployment was validated against the Phase 2.2 conditional-routing implementation.
-
-### Phase 2.2 scope boundaries
-
-- Existing five agent implementations and responsibilities are preserved.
-- Existing deterministic recommendation priority is preserved.
-- Conditional routing is based on the final recommendation.
-- All four route nodes converge on `explanation_audit`.
-- No LLM, RAG, vector database, or MCP functionality is introduced.
-- No external ERP or supplier integration is introduced.
-- The application continues to recommend procurement routes; it does not authorize or execute purchases.
-
-## Phase 2.3 - Controlled LLM Justification Summarization
-
-Phase 2.3 introduces an optional LLM capability that summarizes the
-requester's procurement justification. It does not replace or influence
-the deterministic procurement decision.
-
-### LLM responsibility and boundaries
-
-- The requester can provide an optional justification of up to 1,000 characters.
-- A dedicated LangGraph `summarize_justification` node processes the text.
-- The LLM is instructed to return a concise JSON summary.
-- The response is validated for JSON structure, required key, string type,
-  non-empty content, and a maximum length of 500 characters.
-- If the provider is unavailable, times out, or returns invalid output,
-  the workflow uses a deterministic text-normalization fallback.
-- If no justification is supplied, summarization is skipped.
-- The LLM cannot select a procurement recommendation, conditional route,
-  approval level, or authorize a purchase.
-
-### Workflow execution
-
-The existing five agents and conditional routing remain in place.
-Each conditional route now proceeds through:
-
-`summarize_justification` -> `explanation_audit`
-
-The actual graph node is named `summarize_justification`.
-The node trace records its execution before the explanation and audit node.
-
-### LLM metadata and auditability
-
-The workflow response and audit record include:
-
-- `llm_summary`
-- `llm_status`
-- `llm_provider`
-- `llm_model`
-- `llm_fallback_used`
-- `llm_validation_status`
-
-The audit record also retains the graph node trace. Raw provider credentials
-are not included in the workflow response or audit metadata.
-
-### Phase 2.3 local validation
-
-- Backend automated tests: 20 passed.
-- Python compilation: passed.
-- Frontend TypeScript and production build: passed.
-- Workflow API test: HTTP 200.
-- Deterministic recommendation: `PREFERRED_SUPPLIER`.
-- Selected conditional route: `CLEAN`.
-- Safe fallback behavior: passed.
-- LLM metadata persistence in audit record: passed.
-- Summarization node appears before `explanation_audit`: passed.
-- Offline provider tests use mocked responses and do not make external API calls.
-
-### Phase 2.3 live deployment validation
-
-Live Gemini summarization was successfully verified against the deployed Render backend.
-
-- Backend URL: https://aa018-purchase-routing-api.onrender.com
-- Backend deployment commit: `82aeec6` (`Add Gemini provider support`).
-- Request ID: `PR-GEMINI-20261211-004`.
-- Workflow ID: `WF-77CB23D7`.
-- Audit reference: `AUDIT-WF-77CB23D7`.
-- Provider: `gemini`.
-- Model: `gemini-3.5-flash-lite`.
-- LLM status: `success`.
-- Fallback used: `false`.
-- Validation status: `passed`.
-- Procurement recommendation: `PREFERRED_SUPPLIER`.
-- Selected route: `CLEAN`.
-- Graph execution: all nine nodes completed.
-- Workflow errors: none.
-- Audit retrieval: HTTP 200; LLM metadata and node trace confirmed.
-
-The live audit record confirms that `summarize_justification` completed successfully before `explanation_audit`. The deterministic procurement recommendation and conditional route remained unchanged.
-
-### Phase 2.3 deployment status
-
-The Phase 2.3 backend is deployed on Render and live Gemini provider summarization has been verified. The audit record confirms successful summarization, output validation, and complete graph execution.
-### Phase 2.3 scope boundaries
-
-- The five existing procurement agents are retained.
-- The deterministic decision rules and conditional route selection remain authoritative.
-- LLM functionality is limited to optional justification summarization.
-- Provider failures do not stop procurement routing.
-- No LLM-based procurement decisions, approvals, or purchase execution are introduced.
-- No RAG, vector database, or external ERP integration is introduced.
-
-## Phase 3.1 — Productized Procurement Workspace
-
-Phase 3.1 presents the existing procurement-routing workflow as a business-facing workspace while preserving the Phase 2.3 workflow engine and its deterministic decision authority.
-
-### Business workspaces
-
-1. **New Request / Overview** — enter a purchase request and review the workflow outcome.
-2. **Routing Decision** — view the authoritative recommendation, policy reasoning, supporting evidence, and next action.
-3. **Cases & Audit Lookup** — review browser-local case history and retrieve backend audit records using an audit reference.
-4. **Advanced Explainability** — inspect the five-agent workflow, LangGraph execution trace, conditional routing, LLM diagnostics, and audit details.
-
-### Decision and orchestration boundaries
-
-The five deterministic recommendation outcomes remain:
-
-| Condition | Recommendation |
-|---|---|
-| Required request information is missing | `REQUEST_INFO` |
-| Budget is unavailable or the amount exceeds INR 50,000 | `BUDGET_REVIEW` |
-| A preferred supplier is available and no exception exists | `PREFERRED_SUPPLIER` |
-| An exception reason is present | `EXCEPTION_REVIEW` |
-| No preceding condition applies | `STANDARD_PROCUREMENT` |
-
-The deterministic procurement decision and LangGraph conditional route remain authoritative. Optional Gemini functionality is limited to informational procurement-justification summarization; it does not select recommendations, approve requests, or execute purchases.
-
-### Storage and scope limitations
-
-- Case history is stored in browser `localStorage` and is capped at 12 cases.
+- Recommendations are deterministic routing suggestions, not purchase approvals.
+- No ERP, accounting, or live supplier integration is implemented.
+- The application does not place orders or execute purchases.
 - Backend audit records are stored in memory and are lost when the backend restarts or is redeployed.
-- Local review statuses are workspace notes, not backend approvals or procurement authorization.
-- No live ERP integration, purchase authorization, or purchase execution is provided.
+- Recent cases are stored in browser `localStorage` (up to 12 cases); they are not a shared persistent case database.
+- Local review statuses are notes, not formal procurement authorization.
+- Gemini summarization is optional and depends on provider availability and configuration.
+- Render free services may take time to wake after inactivity.
 
-### Phase 3.1 verification
+## Project status
 
-- Backend automated tests: 37 passed.
-- Frontend lint: zero warnings and zero errors.
-- TypeScript/Vite production build: passed.
-- Live Render frontend: HTTP 200; the served bundle contains the four Phase 3.1 workspace labels.
-- Live Render backend health endpoint: healthy, case ID `AA018`, version `0.1.0`.
-
-The public frontend and backend health checks confirm the deployed services are responding. A new end-to-end cloud routing transaction was not performed as part of this verification.
+Phase 3.1 was accepted by the RealRails reviewer. Post 3.2 packages the product for final demonstration and portfolio presentation.
